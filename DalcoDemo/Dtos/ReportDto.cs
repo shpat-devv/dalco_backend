@@ -1,17 +1,16 @@
 using System.ComponentModel.DataAnnotations;
+using DalcoDemo.Models;
 
 namespace DalcoDemo.Dtos;
 
 public class ReportDto
 {
-    [Required]
-    [MinLength(1)]
-    [MaxLength(300)]
-    public required string Message { get; set; }
-    [MinLength(1)]
-    [MaxLength(300)]
-    [Required]
-    public required string Difficulties { get; set; }
-    [Required]
-    public required int TaskId { get; set; }
+    [Required] [MaxLength(300)] public required string Message { get; set; }
+    [Required] [MaxLength(300)] public required string Difficulties { get; set; }
+    [Range(1, int.MaxValue)] public required int TaskId { get; set; }
+}
+
+public record ReportResponse(int Id, string Message, string Difficulties, int TaskId, int ProjectId, int AuthorId)
+{
+    public static ReportResponse From(Report r) => new(r.Id, r.Message, r.Difficulties, r.TaskId, r.ProjectId, r.UserId);
 }

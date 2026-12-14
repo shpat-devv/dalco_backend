@@ -1,207 +1,182 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 using DalcoDemo.Models;
 using DalcoDemo.Dtos;
 using DalcoDemo.Data;
+using DalcoDemo.Services;
 
 namespace DalcoDemo.Controllers;
 
+// Read: project owner, supervisor, assigned workers (AccessQueries.TasksVisibleTo).
+// Write: project owner; progress also by the supervisor. Invisible tasks are 404, visible but not allowed 403.
 [ApiController]
 [Authorize]
 [Route("api/task")]
-public class TaskController : ControllerBase
+public class TaskController(AppDbContext db) : ControllerBase
 {
-    private readonly AppDbContext _context;
-
-    public TaskController(AppDbContext context)
-    {
-        _context = context;
-    }
-
     [HttpPost]
-    public async Task<IActionResult> Create(TaskCreateDto task)
+    public async Task<ActionResult<TaskResponse>> Create(TaskCreateDto request)
     {
-        if (!task.IsValid)
-            return BadRequest("Please provide valid task details");
-
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
-
-        var referenceError = await ValidateReferences(task, userId);
+        var referenceError = await ValidateReferences(request);
         if (referenceError is not null)
             return referenceError;
 
-        var newTask = new ProjectTask
+        var task = new ProjectTask
         {
-            Name = task.Name,
-            Goal = task.Goal,
-            UpdateFrequency = task.UpdateFrequency,
+            Name = request.Name,
+            Goal = request.Goal,
+            UpdateFrequency = request.UpdateFrequency,
             UpdatedAt = DateTime.UtcNow,
-            Progress = task.Progress,
-            Completed = task.Completed,
-            ProjectId = task.ProjectId,
-            SupervisorId = task.SupervisorId,
+            Progress = request.Progress,
+            Completed = request.Completed,
+            ProjectId = request.ProjectId,
+            SupervisorId = request.SupervisorId,
         };
 
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-        _context.Tasks.Add(newTask);
-        await _context.SaveChangesAsync();
+        // Two saves (the assignments need the generated task id), one transaction.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        db.Tasks.Add(task);
+        await db.SaveChangesAsync();
 
-        _context.TaskUsers.AddRange(task.WorkerIds.Select(id => new TaskUser
-        {
-            TaskId = newTask.Id,
-            UserId = id
-        }));
-        await _context.SaveChangesAsync();
+        db.TaskUsers.AddRange(request.WorkerIds.Select(workerId => new TaskUser { TaskId = task.Id, UserId = workerId }));
+        await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return Ok(newTask);
-    }
-
-    [HttpDelete("{id}")]
-    public async Task<IActionResult> Delete(int id)
-    {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
-
-        var task = await _context.Tasks.FindAsync(id);
-        if (task is null)
-            return NotFound("Task not found");
-
-        if (!await IsOwnedBy(userId, task.ProjectId))
-            return Unauthorized();
-
-        var taskUsers = await _context.TaskUsers.Where(tu => tu.TaskId == id).ToListAsync();
-        _context.TaskUsers.RemoveRange(taskUsers);
-        _context.Tasks.Remove(task);
-        await _context.SaveChangesAsync();
-
-        return Ok("Task deleted successfully");
-    }
-
-    [HttpPut("{id}")]
-    public async Task<IActionResult> Update(int id, TaskCreateDto task)
-    {
-        if (!task.IsValid)
-            return BadRequest("Please provide valid task details");
-
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
-
-        var existingTask = await _context.Tasks.FindAsync(id);
-        if (existingTask is null)
-            return NotFound("Task not found");
-
-        if (!await IsOwnedBy(userId, existingTask.ProjectId))
-            return Unauthorized();
-
-        var referenceError = await ValidateReferences(task, userId);
-        if (referenceError is not null)
-            return referenceError;
-
-        var existingTaskUsers = await _context.TaskUsers.Where(tu => tu.TaskId == id).ToListAsync();
-        var requestedWorkerIds = task.WorkerIds.ToHashSet();
-        var retainedWorkerIds = new HashSet<int>();
-
-        await using var transaction = await _context.Database.BeginTransactionAsync();
-
-        foreach (var taskUser in existingTaskUsers)
-        {
-            if (!requestedWorkerIds.Contains(taskUser.UserId) || !retainedWorkerIds.Add(taskUser.UserId))
-                _context.TaskUsers.Remove(taskUser);
-        }
-
-        existingTask.Name = task.Name;
-        existingTask.Goal = task.Goal;
-        existingTask.UpdateFrequency = task.UpdateFrequency;
-        existingTask.UpdatedAt = DateTime.UtcNow;
-        existingTask.Progress = task.Progress;
-        existingTask.Completed = task.Completed;
-        existingTask.ProjectId = task.ProjectId;
-        existingTask.SupervisorId = task.SupervisorId;
-
-        _context.TaskUsers.AddRange(requestedWorkerIds.Except(retainedWorkerIds).Select(workerId => new TaskUser
-        {
-            TaskId = id,
-            UserId = workerId
-        }));
-
-        await _context.SaveChangesAsync();
-        await transaction.CommitAsync();
-
-        return Ok(existingTask);
+        return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskResponse.From(task, request.WorkerIds));
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
+    public async Task<ActionResult<List<TaskResponse>>> GetAll([FromQuery] PageQuery paging, [FromQuery] int? projectId)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
+        var query = db.TasksVisibleTo(User.GetUserId()).AsNoTracking();
+        if (projectId is not null)
+            query = query.Where(t => t.ProjectId == projectId);
 
-        var tasks = await _context.Tasks
-            .Where(task => _context.Projects.Any(project =>
-                project.Id == task.ProjectId && project.UserId == userId))
-            .OrderBy(task => task.Id)
+        var tasks = await query
+            .OrderBy(t => t.Id)
+            .Skip(paging.Skip).Take(paging.PageSize)
             .ToListAsync();
-        var taskIds = tasks.Select(task => task.Id).ToArray();
-        var taskUsers = await _context.TaskUsers
-            .Where(taskUser => taskIds.Contains(taskUser.TaskId))
-            .ToListAsync();
-        var usersByTask = taskUsers.ToLookup(taskUser => taskUser.TaskId, taskUser => taskUser.UserId);
 
-        return Ok(tasks.Select(task => new
-        {
-            Task = task,
-            UserIds = usersByTask[task.Id]
-        }));
+        var taskIds = tasks.Select(t => t.Id).ToArray();
+        var workers = (await db.TaskUsers
+                .Where(tu => taskIds.Contains(tu.TaskId))
+                .Select(tu => new { tu.TaskId, tu.UserId })
+                .ToListAsync())
+            .ToLookup(tu => tu.TaskId, tu => tu.UserId);
+
+        return Ok(tasks.Select(t => TaskResponse.From(t, workers[t.Id].ToList())));
     }
 
-    [HttpGet("{id}")]
-    public async Task<IActionResult> Get(int id)
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<TaskResponse>> Get(int id)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
-
-        var task = await _context.Tasks.FirstOrDefaultAsync(task => task.Id == id);
+        var task = await db.TasksVisibleTo(User.GetUserId()).AsNoTracking().FirstOrDefaultAsync(t => t.Id == id);
         if (task is null)
-            return NotFound("Task not found");
+            return NotFound();
 
-        if (!await IsOwnedBy(userId, task.ProjectId))
-            return Unauthorized();
-
-        var taskUsers = await _context.TaskUsers
-            .Where(taskUser => taskUser.TaskId == id)
-            .Select(taskUser => taskUser.UserId)
-            .ToListAsync();
-
-        return Ok(new
-        {
-            Task = task,
-            UserIds = taskUsers
-        });
+        return Ok(TaskResponse.From(task, await WorkerIdsOf(id)));
     }
 
-    private async Task<IActionResult?> ValidateReferences(TaskCreateDto task, int userId)
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<TaskResponse>> Update(int id, TaskCreateDto request)
     {
-        var project = await _context.Projects.AsNoTracking()
-            .FirstOrDefaultAsync(project => project.Id == task.ProjectId);
+        var (task, error) = await FindForWrite(id, allowSupervisor: false);
+        if (task is null)
+            return error!;
+
+        var referenceError = await ValidateReferences(request);
+        if (referenceError is not null)
+            return referenceError;
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        // Reports carry a copy of the project id; keep it correct when the task moves.
+        if (task.ProjectId != request.ProjectId)
+            await db.Reports.Where(r => r.TaskId == id)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.ProjectId, request.ProjectId));
+
+        task.Name = request.Name;
+        task.Goal = request.Goal;
+        task.UpdateFrequency = request.UpdateFrequency;
+        task.UpdatedAt = DateTime.UtcNow;
+        task.Progress = request.Progress;
+        task.Completed = request.Completed;
+        task.ProjectId = request.ProjectId;
+        task.SupervisorId = request.SupervisorId;
+
+        // Sync assignments: drop workers no longer listed, add new ones. (TaskId, UserId) is unique.
+        var current = await db.TaskUsers.Where(tu => tu.TaskId == id).ToListAsync();
+        db.TaskUsers.RemoveRange(current.Where(tu => !request.WorkerIds.Contains(tu.UserId)));
+        db.TaskUsers.AddRange(request.WorkerIds
+            .Except(current.Select(tu => tu.UserId))
+            .Select(workerId => new TaskUser { TaskId = id, UserId = workerId }));
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return Ok(TaskResponse.From(task, request.WorkerIds));
+    }
+
+    [HttpPatch("{id:int}/progress")]
+    public async Task<ActionResult<TaskResponse>> UpdateProgress(int id, TaskProgressDto request)
+    {
+        var (task, error) = await FindForWrite(id, allowSupervisor: true);
+        if (task is null)
+            return error!;
+
+        task.Progress = request.Progress;
+        task.Completed = request.Completed;
+        task.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        return Ok(TaskResponse.From(task, await WorkerIdsOf(id)));
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var (task, error) = await FindForWrite(id, allowSupervisor: false);
+        if (task is null)
+            return error!;
+
+        // TaskUsers and Reports for this task are removed by the database (cascade delete).
+        db.Tasks.Remove(task);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private async Task<(ProjectTask? Task, ActionResult? Error)> FindForWrite(int id, bool allowSupervisor)
+    {
+        var userId = User.GetUserId();
+        var task = await db.TasksVisibleTo(userId).FirstOrDefaultAsync(t => t.Id == id);
+        if (task is null)
+            return (null, NotFound());
+
+        var allowed = (allowSupervisor && task.SupervisorId == userId) ||
+                      await db.Projects.AnyAsync(p => p.Id == task.ProjectId && p.UserId == userId);
+        return allowed ? (task, null) : (null, Forbid());
+    }
+
+    // The target project must be the caller's own, and every referenced user must exist.
+    private async Task<ActionResult?> ValidateReferences(TaskCreateDto request)
+    {
+        var userId = User.GetUserId();
+        var project = await db.ProjectsVisibleTo(userId).AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == request.ProjectId);
         if (project is null)
-            return BadRequest("Project not found");
-
+            return BadRequest("Project not found.");
         if (project.UserId != userId)
-            return Unauthorized();
+            return Forbid();
 
-        var referencedUserIds = task.WorkerIds.Append(task.SupervisorId).Distinct().ToArray();
-        var existingUserCount = await _context.Users
-            .CountAsync(user => referencedUserIds.Contains(user.Id));
-        if (existingUserCount != referencedUserIds.Length)
-            return BadRequest("Supervisor or worker user not found");
+        var referencedUserIds = request.WorkerIds.Append(request.SupervisorId).Distinct().ToArray();
+        var existingUsers = await db.Users.CountAsync(u => referencedUserIds.Contains(u.Id));
+        if (existingUsers != referencedUserIds.Length)
+            return BadRequest("Supervisor or worker user not found.");
 
         return null;
     }
 
-    private Task<bool> IsOwnedBy(int userId, int projectId) =>
-        _context.Projects.AnyAsync(project => project.Id == projectId && project.UserId == userId);
+    private Task<List<int>> WorkerIdsOf(int taskId) =>
+        db.TaskUsers.Where(tu => tu.TaskId == taskId).Select(tu => tu.UserId).ToListAsync();
 }

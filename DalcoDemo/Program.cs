@@ -1,4 +1,5 @@
-using System.Text;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
 using DalcoDemo.Data;
 using DalcoDemo.Models;
 using Microsoft.EntityFrameworkCore;
@@ -9,13 +10,26 @@ using Scalar.AspNetCore;
 using DalcoDemo.Services;
 using Microsoft.AspNetCore.Identity;
 
+DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers(); // Controller based layout
+builder.Services.AddControllers();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DalcoDemoContext")));
+
+//Gets key from config
+var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+if (jwt.KeyBytes.Length < JwtOptions.MinKeyBytes)
+    throw new InvalidOperationException(
+        $"Jwt__Key is missing or shorter than {JwtOptions.MinKeyBytes} bytes. " +
+        "Copy .env.example to DalcoDemo/.env and set a random key (e.g. `openssl rand -base64 64`).");
+
+builder.Services.AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
 
 builder.Services.AddAuthentication(
         JwtBearerDefaults.AuthenticationScheme)
@@ -24,31 +38,85 @@ builder.Services.AddAuthentication(
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
+            ValidIssuer = jwt.Issuer,
 
             ValidateAudience = true,
-            ValidAudience = builder.Configuration["Jwt:Audience"],
+            ValidAudience = jwt.Audience,
 
             ValidateLifetime = true,
+            RequireExpirationTime = true,
 
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(
-                    builder.Configuration["Jwt:Key"]!
-                )
-            ),
+            IssuerSigningKey = new SymmetricSecurityKey(jwt.KeyBytes),
 
             ValidAlgorithms = new[]
             {
                 SecurityAlgorithms.HmacSha512
             },
 
+            NameClaimType = ClaimTypes.Name,
+            RoleClaimType = ClaimTypes.Role,
+
             ClockSkew = TimeSpan.Zero
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            // A signature check alone accepts tokens of deleted users until they expire.
+            // Look the user up on every request, reject unknown users and take the role from the
+            // database so role changes apply immediately instead of at the next login.
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal!;
+                if (!int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                {
+                    context.Fail("Token has no valid user id.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                var user = await db.Users.AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.Username, u.Role })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (user is null)
+                {
+                    context.Fail("User no longer exists.");
+                    return;
+                }
+
+                var identity = (ClaimsIdentity)principal.Identity!;
+                foreach (var stale in identity.FindAll(c => c.Type is ClaimTypes.Role or ClaimTypes.Name).ToList())
+                    identity.RemoveClaim(stale);
+                identity.AddClaim(new Claim(ClaimTypes.Name, user.Username));
+                identity.AddClaim(new Claim(ClaimTypes.Role, user.Role));
+            }
         };
     });
 
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+
+// Login/register/refresh: a fixed number of attempts per client IP per minute, then 429.
+// Behind a reverse proxy / load balancer, configure ForwardedHeaders so the real client IP is used.
+var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitPerMinute", 10);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(RateLimits.Auth, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authPermitLimit,
+                Window = TimeSpan.FromMinutes(1)
+            }));
+});
+
+// Errors (including unhandled exceptions outside Development) are returned as RFC 7807 problem
+// details without stack traces or exception messages.
+builder.Services.AddProblemDetails();
 
 builder.Services.AddOpenApi();
 
@@ -57,10 +125,17 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference(); // Scalar uses OpenAPI to generate API Layout
+    app.MapScalarApiReference();
+}
+else
+{
+    app.UseExceptionHandler();
+    app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
+app.UseStatusCodePages();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

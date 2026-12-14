@@ -112,6 +112,59 @@ Content-Type: application/json
 
 
 ### ==========================================
+### 2b. REFRESH TOKENS
+### ==========================================
+
+### Login owner again to get a refresh token to work with
+POST {{DalcoDemo_HostAddress}}/api/user/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "{{primaryUsername}}",
+  "password": "{{testPassword}}"
+}
+
+> {% client.global.set("ownerRefreshToken", response.body.refreshToken); %}
+
+### Exchange it for a new pair (the old refresh token is revoked)
+POST {{DalcoDemo_HostAddress}}/api/user/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{ownerRefreshToken}}"
+}
+
+> {%
+    client.global.set("primaryToken", response.body.accessToken);
+    client.global.set("ownerRotatedRefreshToken", response.body.refreshToken);
+%}
+
+### Reusing the old refresh token fails with 401 and revokes the rotated one too
+POST {{DalcoDemo_HostAddress}}/api/user/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{ownerRefreshToken}}"
+}
+
+### The rotated refresh token is now revoked as well: 401
+POST {{DalcoDemo_HostAddress}}/api/user/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{ownerRotatedRefreshToken}}"
+}
+
+### A refresh token is not an access token: 401
+GET {{DalcoDemo_HostAddress}}/api/user
+Authorization: Bearer {{ownerRotatedRefreshToken}}
+
+### The access token from the refresh still works: 200
+GET {{DalcoDemo_HostAddress}}/api/user
+Authorization: Bearer {{primaryToken}}
+
+
+### ==========================================
 ### 3. PROJECT OWNER CREATES A PROJECT
 ### ==========================================
 
@@ -125,9 +178,9 @@ Accept: application/json
   "name": "Field Audit_{{runId}}",
   "goal": "Complete a field audit by inspecting facilities, documenting problems and presenting the results.",
   "type": "Operations",
-  "aIintegration": false,
-  "supervisorVisable": true,
-  "workerVisable": true
+  "aiIntegration": false,
+  "supervisorVisible": true,
+  "workerVisible": true
 }
 
 > {% client.global.set("projectId", response.body.id); %}
@@ -234,7 +287,7 @@ Accept: application/json
 ### ==========================================
 
 ### Worker 1 reports on initial inspection
-### Expected: 200
+### Expected: 201
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker1Token}}
 Content-Type: application/json
@@ -250,7 +303,7 @@ Accept: application/json
 
 
 ### Worker 2 reports on initial inspection
-### Expected: 200
+### Expected: 201
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker2Token}}
 Content-Type: application/json
@@ -266,7 +319,7 @@ Accept: application/json
 
 
 ### Worker 2 reports on equipment setup
-### Expected: 200
+### Expected: 201
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker2Token}}
 Content-Type: application/json
@@ -282,7 +335,7 @@ Accept: application/json
 
 
 ### Supervisor submits a report as an assigned worker
-### Expected: 200
+### Expected: 201
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{supervisorToken}}
 Content-Type: application/json
@@ -303,7 +356,7 @@ Accept: application/json
 
 ### Worker 1 attempts to report on task 2
 ### Worker 1 is NOT assigned to task 2.
-### Expected: 401 or 403
+### Expected: 403
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker1Token}}
 Content-Type: application/json
@@ -318,7 +371,7 @@ Accept: application/json
 
 ### Supervisor attempts to report on task 1
 ### Supervisor is not assigned as a worker to task 1.
-### Expected: 401 or 403
+### Expected: 403
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{supervisorToken}}
 Content-Type: application/json
@@ -333,7 +386,7 @@ Accept: application/json
 
 ### Project owner attempts to submit a report
 ### Owner is not assigned as a worker.
-### Expected: 401 or 403
+### Expected: 403
 POST {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{primaryToken}}
 Content-Type: application/json
@@ -365,21 +418,21 @@ Accept: application/json
 ### ==========================================
 
 ### Worker 1 retrieves all their reports
-### Expected: Only worker 1's reports
+### Expected: worker 1's own report plus worker 2's report on task 2, which worker 1 supervises
 GET {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker1Token}}
 Accept: application/json
 
 
 ### Worker 2 retrieves all their reports
-### Expected: Only worker 2's reports
+### Expected: worker 2's own reports plus the supervisor's report on task 3, which worker 2 supervises
 GET {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{worker2Token}}
 Accept: application/json
 
 
 ### Supervisor retrieves their reports
-### Expected: Only supervisor's reports
+### Expected: their own report plus the reports on task 1, which they supervise
 GET {{DalcoDemo_HostAddress}}/api/report
 Authorization: Bearer {{supervisorToken}}
 Accept: application/json
@@ -418,21 +471,23 @@ Accept: application/json
 ### ==========================================
 
 ### Worker 2 attempts to access worker 1's report
-### Expected: 401 or 403
+### Worker 2 is neither author, project owner nor task supervisor.
+### Expected: 404
 GET {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
 Authorization: Bearer {{worker2Token}}
 Accept: application/json
 
 
 ### Worker 1 attempts to access worker 2's report
-### Expected: 401 or 403
+### Expected: 404
 GET {{DalcoDemo_HostAddress}}/api/report/{{worker2Report1Id}}
 Authorization: Bearer {{worker1Token}}
 Accept: application/json
 
 
-### Project owner attempts to access worker 1's report
-### Expected: 401 or 403
+### Project owner reads worker 1's report
+### Owners can read every report in their projects.
+### Expected: 200
 GET {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
 Authorization: Bearer {{primaryToken}}
 Accept: application/json

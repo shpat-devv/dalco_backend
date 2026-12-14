@@ -1,143 +1,101 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 using DalcoDemo.Models;
 using DalcoDemo.Dtos;
 using DalcoDemo.Data;
+using DalcoDemo.Services;
 
 namespace DalcoDemo.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/project")]
-public class ProjectController : ControllerBase
+public class ProjectController(AppDbContext db) : ControllerBase
 {
-    private readonly AppDbContext _context;
-    
-    public ProjectController(AppDbContext context)
-    {
-        _context = context;
-    }
-
     [HttpPost]
-    public async Task<IActionResult> Create(ProjectCreateDto project)
+    public async Task<ActionResult<ProjectResponse>> Create(ProjectCreateDto request)
     {
-        if (!project.IsValid)
-            return BadRequest("Please provide valid project details.");
-
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-            return Unauthorized("Invalid user ID");
-        
-        var newProject = new Project
+        var project = new Project
         {
-            Name = project.Name,
-            Goal = project.Goal,
-            Type = project.Type,
-            AIintegration = project.AIintegration,
-            SupervisorVisable = project.SupervisorVisable,
-            WorkerVisable = project.WorkerVisable,
-            UpdatedAt = DateTime.Now,
-            UserId = userId
+            Name = request.Name,
+            Goal = request.Goal,
+            Type = request.Type,
+            AiIntegration = request.AiIntegration,
+            SupervisorVisible = request.SupervisorVisible,
+            WorkerVisible = request.WorkerVisible,
+            UpdatedAt = DateTime.UtcNow,
+            UserId = User.GetUserId()
         };
-        _context.Projects.Add(newProject);
-        await _context.SaveChangesAsync();
-        return Ok(newProject);
-    }
-    
-    [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateProject(int id, ProjectCreateDto project)
-    {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-        
-        var oldProject = await _context.Projects.FindAsync(id);
-        
-        if (oldProject is null)
-        {
-            return NotFound();
-        }
-        
-        if (oldProject.UserId != userId)
-        {
-            return Unauthorized();
-        }
+        db.Projects.Add(project);
+        await db.SaveChangesAsync();
 
-        oldProject.Name = project.Name;
-        oldProject.Goal = project.Goal;
-        oldProject.Type = project.Type;
-        oldProject.AIintegration = project.AIintegration;
-        oldProject.SupervisorVisable = project.SupervisorVisable;
-        oldProject.WorkerVisable = project.WorkerVisable;
-        oldProject.UpdatedAt = DateTime.Now;
-        
-        await _context.SaveChangesAsync();
-        return Ok(oldProject);
+        return CreatedAtAction(nameof(GetProject), new { id = project.Id }, ProjectResponse.From(project));
     }
-    
+
     [HttpGet]
-    public async Task<IActionResult> Get()
+    public async Task<ActionResult<List<ProjectResponse>>> Get([FromQuery] PageQuery paging)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-        
-        var projects = await _context.Projects.Where(p => p.UserId == userId).ToListAsync();
-        return Ok(projects);
+        var projects = await db.ProjectsVisibleTo(User.GetUserId())
+            .AsNoTracking()
+            .OrderBy(p => p.Id)
+            .Skip(paging.Skip).Take(paging.PageSize)
+            .ToListAsync();
+
+        return Ok(projects.Select(ProjectResponse.From));
     }
-    
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetProject(int id)
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<ProjectResponse>> GetProject(int id)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-        
-        var project = await _context.Projects.FindAsync(id);
-        
+        var project = await db.ProjectsVisibleTo(User.GetUserId())
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == id);
+
+        return project is null ? NotFound() : Ok(ProjectResponse.From(project));
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<ProjectResponse>> UpdateProject(int id, ProjectCreateDto request)
+    {
+        var (project, error) = await FindOwned(id);
         if (project is null)
-        {
-            return NotFound();
-        }
-        
-        
-        if (project.UserId != userId)
-        {
-            return Unauthorized();
-        }
-        
-        return Ok(project);
+            return error!;
+
+        project.Name = request.Name;
+        project.Goal = request.Goal;
+        project.Type = request.Type;
+        project.AiIntegration = request.AiIntegration;
+        project.SupervisorVisible = request.SupervisorVisible;
+        project.WorkerVisible = request.WorkerVisible;
+        project.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        return Ok(ProjectResponse.From(project));
     }
-    
-    
-    [HttpDelete("{id}")]
+
+    [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteProject(int id)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-        
-        var project = await _context.Projects.FindAsync(id);
-        
+        var (project, error) = await FindOwned(id);
         if (project is null)
-        {
-            return NotFound();
-        }
-        
-        
+            return error!;
+
+        // Tasks, their TaskUsers and Reports are removed by the database (cascade delete).
+        db.Projects.Remove(project);
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // 404 if the caller cannot see the project, 403 if they can see it but do not own it.
+    private async Task<(Project? Project, ActionResult? Error)> FindOwned(int id)
+    {
+        var userId = User.GetUserId();
+        var project = await db.ProjectsVisibleTo(userId).FirstOrDefaultAsync(p => p.Id == id);
+        if (project is null)
+            return (null, NotFound());
         if (project.UserId != userId)
-        {
-            return Unauthorized();
-        }
-
-        _context.Projects.Remove(project);
-        await _context.SaveChangesAsync();
-
-        return Ok();
+            return (null, Forbid());
+        return (project, null);
     }
 }

@@ -1,131 +1,80 @@
-
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 using DalcoDemo.Models;
 using DalcoDemo.Dtos;
 using DalcoDemo.Data;
+using DalcoDemo.Services;
 
 namespace DalcoDemo.Controllers;
 
+// Create: workers assigned to the task. Read: author, project owner, task supervisor
+// (AccessQueries.ReportsVisibleTo). Delete: author. Invisible reports are 404, visible but not allowed 403.
 [ApiController]
 [Authorize]
 [Route("api/report")]
-public class ReportController : ControllerBase
+public class ReportController(AppDbContext db) : ControllerBase
 {
-    private readonly AppDbContext _context;
-
-    public ReportController(AppDbContext context)
-    {
-        _context = context;
-    }
-
     [HttpPost]
-    public async Task<IActionResult> Create(ReportDto report)
+    public async Task<ActionResult<ReportResponse>> Create(ReportDto request)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
+        var userId = User.GetUserId();
 
-        if (!ModelState.IsValid)
-        {
-            return BadRequest("Please provide valid report details.");
-        }
-
-        var task = await _context.Tasks.FindAsync(report.TaskId);
-
+        var task = await db.TasksVisibleTo(userId).AsNoTracking().FirstOrDefaultAsync(t => t.Id == request.TaskId);
         if (task is null)
-        {
             return NotFound("Task not found.");
-        }
 
-        var isAssigned = await _context.TaskUsers.AnyAsync(taskUser =>
-            taskUser.TaskId == report.TaskId &&
-            taskUser.UserId == userId);
+        if (!await db.TaskUsers.AnyAsync(tu => tu.TaskId == task.Id && tu.UserId == userId))
+            return Forbid();
 
-        if (!isAssigned)
+        var report = new Report
         {
-            return Unauthorized("You are not assigned to this task.");
-        }
-
-        var newReport = new Report
-        {
-            Message = report.Message,
-            Difficulties = report.Difficulties,
-            TaskId = report.TaskId,
+            Message = request.Message,
+            Difficulties = request.Difficulties,
+            TaskId = task.Id,
             ProjectId = task.ProjectId,
             UserId = userId
         };
+        db.Reports.Add(report);
+        await db.SaveChangesAsync();
 
-        _context.Reports.Add(newReport);
-        await _context.SaveChangesAsync();
-
-        return Ok(newReport);
+        return CreatedAtAction(nameof(GetReport), new { id = report.Id }, ReportResponse.From(report));
     }
 
     [HttpGet]
-    public async Task<IActionResult> Get()
+    public async Task<ActionResult<List<ReportResponse>>> Get([FromQuery] PageQuery paging, [FromQuery] int? taskId)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
+        var query = db.ReportsVisibleTo(User.GetUserId()).AsNoTracking();
+        if (taskId is not null)
+            query = query.Where(r => r.TaskId == taskId);
 
-        var reports = await _context.Reports
-            .Where(report => report.UserId == userId)
+        var reports = await query
+            .OrderBy(r => r.Id)
+            .Skip(paging.Skip).Take(paging.PageSize)
             .ToListAsync();
 
-        return Ok(reports);
+        return Ok(reports.Select(ReportResponse.From));
     }
 
-    [HttpGet("{id}")]
-    public async Task<IActionResult> GetReport(int id)
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<ReportResponse>> GetReport(int id)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-
-        var report = await _context.Reports.FindAsync(id);
-
-        if (report is null)
-        {
-            return NotFound();
-        }
-
-        if (report.UserId != userId)
-        {
-            return Unauthorized();
-        }
-
-        return Ok(report);
+        var report = await db.ReportsVisibleTo(User.GetUserId()).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
+        return report is null ? NotFound() : Ok(ReportResponse.From(report));
     }
 
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteReport(int id)
     {
-        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Unauthorized("Invalid user ID");
-        }
-
-        var report = await _context.Reports.FindAsync(id);
-
+        var userId = User.GetUserId();
+        var report = await db.ReportsVisibleTo(userId).FirstOrDefaultAsync(r => r.Id == id);
         if (report is null)
-        {
             return NotFound();
-        }
-
         if (report.UserId != userId)
-        {
-            return Unauthorized();
-        }
+            return Forbid();
 
-        _context.Reports.Remove(report);
-        await _context.SaveChangesAsync();
-
-        return Ok();
+        db.Reports.Remove(report);
+        await db.SaveChangesAsync();
+        return NoContent();
     }
 }
