@@ -39,14 +39,21 @@ public class TaskController(AppDbContext db) : ControllerBase
         db.Tasks.Add(task);
         await db.SaveChangesAsync();
 
-        db.TaskUsers.AddRange(request.WorkerIds.Select(workerId => new TaskUser { TaskId = task.Id, UserId = workerId, Accepted = false }));
+        var taskUsers = new List<TaskUser>();
+        foreach (var workerId in request.WorkerIds)
+        {
+            var accepted = await CheckTasksAccepted(request.ProjectId, workerId);
+            taskUsers.Add(new TaskUser { TaskId = task.Id, UserId = workerId, Accepted = accepted });
+        }
+
+        db.TaskUsers.AddRange(taskUsers);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
         return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskResponse.From(task, request.WorkerIds));
     }
 
-    [HttpPost]
+    [HttpGet("{taskId}/accept")]
     public async Task<ActionResult<TaskResponse>> AcceptTask(int taskId)
     {
         var taskUser = await db.TaskUsers.FirstOrDefaultAsync(tu => tu.TaskId == taskId && tu.UserId == User.GetUserId());
@@ -54,6 +61,9 @@ public class TaskController(AppDbContext db) : ControllerBase
             return NotFound();
 
         taskUser.Accepted = true;
+        
+        
+        
         await db.SaveChangesAsync();
 
         return Ok();
@@ -188,6 +198,15 @@ public class TaskController(AppDbContext db) : ControllerBase
             return BadRequest("Supervisor or worker user not found.");
 
         return null;
+    }
+
+    // Checks if user has accepted any tasks in the project
+    private async Task<bool> CheckTasksAccepted(int projectId, int userId)
+    {
+        return await db.TaskUsers.AnyAsync(
+            tu => tu.UserId == userId && 
+                  tu.Accepted && db.Tasks.Any(
+                      t => t.Id == tu.TaskId && t.ProjectId == projectId));
     }
 
     private Task<List<int>> WorkerIdsOf(int taskId) =>
