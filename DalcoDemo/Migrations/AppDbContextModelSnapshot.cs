@@ -23,9 +23,6 @@ namespace DalcoDemo.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<bool>("AiIntegration")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("Goal")
                         .IsRequired()
                         .HasMaxLength(400)
@@ -180,6 +177,9 @@ namespace DalcoDemo.Migrations
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Accepted")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("TaskId")

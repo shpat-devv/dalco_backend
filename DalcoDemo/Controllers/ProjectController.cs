@@ -21,7 +21,6 @@ public class ProjectController(AppDbContext db) : ControllerBase
             Name = request.Name,
             Goal = request.Goal,
             Type = request.Type,
-            AiIntegration = request.AiIntegration,
             SupervisorVisible = request.SupervisorVisible,
             WorkerVisible = request.WorkerVisible,
             UpdatedAt = DateTime.UtcNow,
@@ -65,7 +64,6 @@ public class ProjectController(AppDbContext db) : ControllerBase
         project.Name = request.Name;
         project.Goal = request.Goal;
         project.Type = request.Type;
-        project.AiIntegration = request.AiIntegration;
         project.SupervisorVisible = request.SupervisorVisible;
         project.WorkerVisible = request.WorkerVisible;
         project.UpdatedAt = DateTime.UtcNow;

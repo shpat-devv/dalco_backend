@@ -39,11 +39,24 @@ public class TaskController(AppDbContext db) : ControllerBase
         db.Tasks.Add(task);
         await db.SaveChangesAsync();
 
-        db.TaskUsers.AddRange(request.WorkerIds.Select(workerId => new TaskUser { TaskId = task.Id, UserId = workerId }));
+        db.TaskUsers.AddRange(request.WorkerIds.Select(workerId => new TaskUser { TaskId = task.Id, UserId = workerId, Accepted = false }));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
         return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskResponse.From(task, request.WorkerIds));
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<TaskResponse>> AcceptTask(int taskId)
+    {
+        var taskUser = await db.TaskUsers.FirstOrDefaultAsync(tu => tu.TaskId == taskId && tu.UserId == User.GetUserId());
+        if (taskUser is null)
+            return NotFound();
+
+        taskUser.Accepted = true;
+        await db.SaveChangesAsync();
+
+        return Ok();
     }
 
     [HttpGet]
@@ -110,7 +123,7 @@ public class TaskController(AppDbContext db) : ControllerBase
         db.TaskUsers.RemoveRange(current.Where(tu => !request.WorkerIds.Contains(tu.UserId)));
         db.TaskUsers.AddRange(request.WorkerIds
             .Except(current.Select(tu => tu.UserId))
-            .Select(workerId => new TaskUser { TaskId = id, UserId = workerId }));
+            .Select(workerId => new TaskUser { TaskId = id, UserId = workerId, Accepted = false }));
 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
