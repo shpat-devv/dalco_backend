@@ -89,8 +89,6 @@ fabric.properties
 *.log.*
 *.sig
 
-pkg/
-src/
 
 ### macOS template
 # General
@@ -120,3 +118,18 @@ Network Trash Folder
 Temporary Items
 .apdisk
 
+
+### Secrets
+.env
+.env.*
+
+### .NET
+bin/
+obj/
+*.user
+*.DotSettings.user
+
+### Local SQLite databases (recreate with `dotnet ef database update`)
+*.db
+*.db-shm
+*.db-wal
