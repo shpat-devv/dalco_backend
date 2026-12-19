@@ -16,7 +16,7 @@ namespace DalcoDemo.Controllers;
 public class TaskController(AppDbContext db) : ControllerBase
 {
     [HttpPost]
-    public async Task<ActionResult<TaskResponse>> Create(TaskCreateDto request)
+    public async Task<ActionResult<TaskOwnerResponse>> Create(TaskCreateDto request)
     {
         var referenceError = await ValidateReferences(request);
         if (referenceError is not null)
@@ -41,54 +41,59 @@ public class TaskController(AppDbContext db) : ControllerBase
 
         var taskUsers = new List<TaskUser>();
         foreach (var workerId in request.WorkerIds)
-        {
-            var accepted = await CheckTasksAccepted(request.ProjectId, workerId);
-            taskUsers.Add(new TaskUser { TaskId = task.Id, UserId = workerId, Accepted = accepted });
-        }
+            taskUsers.Add(new TaskUser { TaskId = task.Id, UserId = workerId, Accepted = false });
 
         db.TaskUsers.AddRange(taskUsers);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskResponse.From(task, request.WorkerIds));
+        return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskWorkerResponse.From(task, request.WorkerIds));
     }
 
     [HttpGet("{taskId}/accept")]
-    public async Task<ActionResult<TaskResponse>> AcceptTask(int taskId)
+    public async Task<ActionResult<TaskWorkerResponse>> AcceptTask(int taskId)
     {
         var taskUser = await db.TaskUsers.FirstOrDefaultAsync(tu => tu.TaskId == taskId && tu.UserId == User.GetUserId());
         if (taskUser is null)
             return NotFound();
 
         taskUser.Accepted = true;
-        
-        
-        
         await db.SaveChangesAsync();
 
         return Ok();
     }
 
     [HttpGet]
-    public async Task<ActionResult<List<TaskResponse>>> GetAll([FromQuery] PageQuery paging, [FromQuery] int? projectId)
+    public async (Task<ActionResult<List<TaskOwnerResponse>>>, Task<List<TaskWorkerResponse>>)GetAll([FromQuery] PageQuery paging, [FromQuery] int? projectId)
     {
+        //Default query, if a project is specified, filter by project, otherwise, return all tasks visible to the user
         var query = db.TasksVisibleTo(User.GetUserId()).AsNoTracking();
         if (projectId is not null)
             query = query.Where(t => t.ProjectId == projectId);
 
+        //Get all tasks using the query
         var tasks = await query
             .OrderBy(t => t.Id)
             .Skip(paging.Skip).Take(paging.PageSize)
             .ToListAsync();
 
+        //Convert to int array
         var taskIds = tasks.Select(t => t.Id).ToArray();
+        
+        //Get workers
         var workers = (await db.TaskUsers
                 .Where(tu => taskIds.Contains(tu.TaskId))
                 .Select(tu => new { tu.TaskId, tu.UserId })
                 .ToListAsync())
             .ToLookup(tu => tu.TaskId, tu => tu.UserId);
-
-        return Ok(tasks.Select(t => TaskResponse.From(t, workers[t.Id].ToList())));
+        
+        
+        var returnTasks = tasks.Select(t => TaskResponse.From(t, workers[t.Id].ToList())).ToList();
+        
+        if (workers.Contains(User.GetUserId()))
+            returnTasks = returnTasks.Where(t => workers[t.Id].Contains(User.GetUserId())).ToList();
+        
+        return Ok(returnTasks);
     }
 
     [HttpGet("{id:int}")]
@@ -200,7 +205,7 @@ public class TaskController(AppDbContext db) : ControllerBase
         return null;
     }
 
-    // Checks if user has accepted any tasks in the project
+    /* Checks if user has accepted any tasks in the project
     private async Task<bool> CheckTasksAccepted(int projectId, int userId)
     {
         return await db.TaskUsers.AnyAsync(
@@ -208,7 +213,8 @@ public class TaskController(AppDbContext db) : ControllerBase
                   tu.Accepted && db.Tasks.Any(
                       t => t.Id == tu.TaskId && t.ProjectId == projectId));
     }
-
+    */
+    
     private Task<List<int>> WorkerIdsOf(int taskId) =>
         db.TaskUsers.Where(tu => tu.TaskId == taskId).Select(tu => tu.UserId).ToListAsync();
 }
