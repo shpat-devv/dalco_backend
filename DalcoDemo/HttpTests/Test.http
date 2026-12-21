@@ -1,202 +1,203 @@
-
-@DalcoDemo_HostAddress = http://localhost:5148
-@runId = {{$timestamp}}
-@primaryUsername = demo_{{runId}}
-@primaryEmail = demo_{{runId}}@example.test
-@testPassword = Test-Only-Password-123!
-
-### ==========================================
-### 1. REGISTER USERS
-### ==========================================
-
-### Register project owner
-POST {{DalcoDemo_HostAddress}}/api/user/register
-Content-Type: application/json
-Accept: application/json
-
-{
-  "username": "{{primaryUsername}}",
-  "email": "{{primaryEmail}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("primaryId", response.body.id); %}
-
-### Register supervisor
-POST {{DalcoDemo_HostAddress}}/api/user/register
-Content-Type: application/json
-Accept: application/json
-
-{
-  "username": "sup_{{runId}}",
-  "email": "sup_{{runId}}@example.test",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("supervisorId", response.body.id); %}
-
-### Register worker 1
-POST {{DalcoDemo_HostAddress}}/api/user/register
-Content-Type: application/json
-Accept: application/json
-
-{
-  "username": "worker1_{{runId}}",
-  "email": "worker1_{{runId}}@example.test",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("worker1Id", response.body.id); %}
-
-### Register worker 2
-POST {{DalcoDemo_HostAddress}}/api/user/register
-Content-Type: application/json
-Accept: application/json
-
-{
-  "username": "worker2_{{runId}}",
-  "email": "worker2_{{runId}}@example.test",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("worker2Id", response.body.id); %}
+### DalcoDemo API: full owner / supervisor / worker scenario
+# Start the API (dotnet run --project DalcoDemo/DalcoDemo.csproj --launch-profile http), then run this file
+# top to bottom ("Run All Requests in File"). Every request asserts its expected status; results show in the
+# Tests tab. Each run uses fresh usernames (the first request sets runId) and deletes everything it created.
+#
+# Cast: owner (owns the project), sup (supervises task 1, works on task 3),
+#       worker1 (works on task 1, supervises task 2), worker2 (works on tasks 1 and 2, supervises task 3),
+#       outsider (no relation to the project).
+@host = http://localhost:5148
+@password = Test-Only-Password-123!
 
 
 ### ==========================================
-### 2. LOGIN ALL USERS
+### 1. REGISTER AND LOG IN
 ### ==========================================
 
-### Login project owner
-POST {{DalcoDemo_HostAddress}}/api/user/login
+### Register project owner (201)
+< {% client.global.set("runId", Date.now().toString().slice(-9)); %}
+POST {{host}}/api/user/register
 Content-Type: application/json
 
-{
-  "usernameOrEmail": "{{primaryUsername}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("primaryToken", response.body.accessToken); %}
-
-### Login supervisor
-POST {{DalcoDemo_HostAddress}}/api/user/login
-Content-Type: application/json
-
-{
-  "usernameOrEmail": "sup_{{runId}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("supervisorToken", response.body.accessToken); %}
-
-### Login worker 1
-POST {{DalcoDemo_HostAddress}}/api/user/login
-Content-Type: application/json
-
-{
-  "usernameOrEmail": "worker1_{{runId}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("worker1Token", response.body.accessToken); %}
-
-### Login worker 2
-POST {{DalcoDemo_HostAddress}}/api/user/login
-Content-Type: application/json
-
-{
-  "usernameOrEmail": "worker2_{{runId}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("worker2Token", response.body.accessToken); %}
-
-
-### ==========================================
-### 2b. REFRESH TOKENS
-### ==========================================
-
-### Login owner again to get a refresh token to work with
-POST {{DalcoDemo_HostAddress}}/api/user/login
-Content-Type: application/json
-
-{
-  "usernameOrEmail": "{{primaryUsername}}",
-  "password": "{{testPassword}}"
-}
-
-> {% client.global.set("ownerRefreshToken", response.body.refreshToken); %}
-
-### Exchange it for a new pair (the old refresh token is revoked)
-POST {{DalcoDemo_HostAddress}}/api/user/refresh
-Content-Type: application/json
-
-{
-  "refreshToken": "{{ownerRefreshToken}}"
-}
+{ "username": "owner_{{runId}}", "email": "owner_{{runId}}@example.test", "password": "{{password}}" }
 
 > {%
-    client.global.set("primaryToken", response.body.accessToken);
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("ownerId", response.body.id);
+%}
+
+### Register supervisor (201)
+POST {{host}}/api/user/register
+Content-Type: application/json
+
+{ "username": "sup_{{runId}}", "email": "sup_{{runId}}@example.test", "password": "{{password}}" }
+
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("supervisorId", response.body.id);
+%}
+
+### Register worker 1 (201)
+POST {{host}}/api/user/register
+Content-Type: application/json
+
+{ "username": "worker1_{{runId}}", "email": "worker1_{{runId}}@example.test", "password": "{{password}}" }
+
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("worker1Id", response.body.id);
+%}
+
+### Register worker 2 (201)
+POST {{host}}/api/user/register
+Content-Type: application/json
+
+{ "username": "worker2_{{runId}}", "email": "worker2_{{runId}}@example.test", "password": "{{password}}" }
+
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("worker2Id", response.body.id);
+%}
+
+### Register outsider (201)
+POST {{host}}/api/user/register
+Content-Type: application/json
+
+{ "username": "out_{{runId}}", "email": "out_{{runId}}@example.test", "password": "{{password}}" }
+
+> {% client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); }); %}
+
+### Login owner (200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{ "usernameOrEmail": "owner_{{runId}}", "password": "{{password}}" }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("ownerToken", response.body.accessToken);
+    client.global.set("ownerRefreshToken", response.body.refreshToken);
+%}
+
+### Login supervisor (200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{ "usernameOrEmail": "sup_{{runId}}", "password": "{{password}}" }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("supervisorToken", response.body.accessToken);
+%}
+
+### Login worker 1 (200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{ "usernameOrEmail": "worker1_{{runId}}", "password": "{{password}}" }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("worker1Token", response.body.accessToken);
+%}
+
+### Login worker 2 (200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{ "usernameOrEmail": "worker2_{{runId}}", "password": "{{password}}" }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("worker2Token", response.body.accessToken);
+%}
+
+### Login outsider (200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{ "usernameOrEmail": "out_{{runId}}", "password": "{{password}}" }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("outsiderToken", response.body.accessToken);
+%}
+
+
+### ==========================================
+### 2. REFRESH TOKENS
+### ==========================================
+
+### Exchange the owner's refresh token for a new pair (200; the old refresh token is revoked)
+POST {{host}}/api/user/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{ownerRefreshToken}}" }
+
+> {%
+    client.test("200 OK with a new refresh token", function () {
+        client.assert(response.status === 200, "got " + response.status);
+        client.assert(response.body.refreshToken !== client.global.get("ownerRefreshToken"));
+    });
+    client.global.set("ownerToken", response.body.accessToken);
     client.global.set("ownerRotatedRefreshToken", response.body.refreshToken);
 %}
 
-### Reusing the old refresh token fails with 401 and revokes the rotated one too
-POST {{DalcoDemo_HostAddress}}/api/user/refresh
+### Reusing the old refresh token (401, and it revokes the rotated one too)
+POST {{host}}/api/user/refresh
 Content-Type: application/json
 
-{
-  "refreshToken": "{{ownerRefreshToken}}"
-}
+{ "refreshToken": "{{ownerRefreshToken}}" }
 
-### The rotated refresh token is now revoked as well: 401
-POST {{DalcoDemo_HostAddress}}/api/user/refresh
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
+
+### The rotated refresh token is now revoked as well (401)
+POST {{host}}/api/user/refresh
 Content-Type: application/json
 
-{
-  "refreshToken": "{{ownerRotatedRefreshToken}}"
-}
+{ "refreshToken": "{{ownerRotatedRefreshToken}}" }
 
-### A refresh token is not an access token: 401
-GET {{DalcoDemo_HostAddress}}/api/user
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
+
+### A refresh token is not an access token (401)
+GET {{host}}/api/user
 Authorization: Bearer {{ownerRotatedRefreshToken}}
 
-### The access token from the refresh still works: 200
-GET {{DalcoDemo_HostAddress}}/api/user
-Authorization: Bearer {{primaryToken}}
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
+
+### The access token from the refresh still works (200)
+GET {{host}}/api/user
+Authorization: Bearer {{ownerToken}}
+
+> {% client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); }); %}
 
 
 ### ==========================================
-### 3. PROJECT OWNER CREATES A PROJECT
+### 3. PROJECT AND TASKS
 ### ==========================================
 
-### Create project
-POST {{DalcoDemo_HostAddress}}/api/project
-Authorization: Bearer {{primaryToken}}
+### Owner creates the project (201)
+POST {{host}}/api/project
+Authorization: Bearer {{ownerToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
-  "name": "Field Audit_{{runId}}",
-  "goal": "Complete a field audit by inspecting facilities, documenting problems and presenting the results.",
+  "name": "Field Audit {{runId}}",
+  "goal": "Inspect facilities, document problems and present the results.",
   "type": "Operations",
-  "aiIntegration": false,
   "supervisorVisible": true,
   "workerVisible": true
 }
 
-> {% client.global.set("projectId", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("projectId", response.body.id);
+%}
 
-
-### ==========================================
-### 4. PROJECT OWNER CREATES AND ASSIGNS TASKS
-### ==========================================
-
-### Task 1: Initial inspection
-### Supervisor: supervisor
-### Workers: worker 1 and worker 2
-POST {{DalcoDemo_HostAddress}}/api/task
-Authorization: Bearer {{primaryToken}}
+### Task 1: Initial inspection. Supervisor: sup. Workers: worker 1 and worker 2 (201)
+POST {{host}}/api/task
+Authorization: Bearer {{ownerToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "Initial Inspection",
@@ -209,16 +210,19 @@ Accept: application/json
   "workerIds": [{{worker1Id}}, {{worker2Id}}]
 }
 
-> {% client.global.set("task1Id", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.test("owner view: workers assigned, nobody accepted yet", function () {
+        client.assert(response.body.workerIds.length === 2, "workerIds " + response.body.workerIds);
+        client.assert(response.body.acceptedWorkerIds.length === 0, "acceptedWorkerIds " + response.body.acceptedWorkerIds);
+    });
+    client.global.set("task1Id", response.body.id);
+%}
 
-
-### Task 2: Equipment Setup
-### Supervisor: worker 1
-### Worker: worker 2
-POST {{DalcoDemo_HostAddress}}/api/task
-Authorization: Bearer {{primaryToken}}
+### Task 2: Equipment setup. Supervisor: worker 1. Worker: worker 2 (201)
+POST {{host}}/api/task
+Authorization: Bearer {{ownerToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "Equipment Setup",
@@ -231,17 +235,15 @@ Accept: application/json
   "workerIds": [{{worker2Id}}]
 }
 
-> {% client.global.set("task2Id", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("task2Id", response.body.id);
+%}
 
-
-### Task 3: Final Presentation
-### Supervisor: worker 2
-### Worker: supervisor
-### Tests whether a supervisor can also be a worker.
-POST {{DalcoDemo_HostAddress}}/api/task
-Authorization: Bearer {{primaryToken}}
+### Task 3: Final presentation. Supervisor: worker 2. Worker: sup (a supervisor can be a worker elsewhere) (201)
+POST {{host}}/api/task
+Authorization: Bearer {{ownerToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "Final Presentation",
@@ -254,287 +256,441 @@ Accept: application/json
   "workerIds": [{{supervisorId}}]
 }
 
-> {% client.global.set("task3Id", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("task3Id", response.body.id);
+%}
+
+### Completed with progress under 100 (400)
+POST {{host}}/api/task
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "name": "Invalid",
+  "goal": "Completed tasks need progress 100.",
+  "updateFrequency": 7,
+  "progress": 50,
+  "completed": true,
+  "projectId": {{projectId}},
+  "supervisorId": {{supervisorId}},
+  "workerIds": [{{worker1Id}}]
+}
+
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
+
+### Supervisor cannot create tasks in the owner's project (403)
+POST {{host}}/api/task
+Authorization: Bearer {{supervisorToken}}
+Content-Type: application/json
+
+{
+  "name": "Not allowed",
+  "goal": "Only the project owner creates tasks.",
+  "updateFrequency": 7,
+  "progress": 0,
+  "completed": false,
+  "projectId": {{projectId}},
+  "supervisorId": {{supervisorId}},
+  "workerIds": [{{worker1Id}}]
+}
+
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
 
 
 ### ==========================================
-### 5. VERIFY TASK ASSIGNMENTS
+### 4. WHO SEES WHAT
 ### ==========================================
 
-### Owner retrieves all project tasks
-GET {{DalcoDemo_HostAddress}}/api/task
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+### Owner lists the project's tasks (200, all three)
+GET {{host}}/api/task?projectId={{projectId}}
+Authorization: Bearer {{ownerToken}}
 
-### Owner retrieves task 1 and its assignments
-GET {{DalcoDemo_HostAddress}}/api/task/{{task1Id}}
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("three tasks", function () { client.assert(response.body.length === 3, "got " + response.body.length); });
+%}
 
-### Owner retrieves task 2 and its assignments
-GET {{DalcoDemo_HostAddress}}/api/task/{{task2Id}}
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+### Worker 1 lists tasks (200: task 1 as worker, task 2 as supervisor)
+GET {{host}}/api/task
+Authorization: Bearer {{worker1Token}}
 
-### Owner retrieves task 3 and its assignments
-GET {{DalcoDemo_HostAddress}}/api/task/{{task3Id}}
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("two tasks", function () { client.assert(response.body.length === 2, "got " + response.body.length); });
+%}
+
+### Supervisor sees the project because supervisorVisible is true (200)
+GET {{host}}/api/project/{{projectId}}
+Authorization: Bearer {{supervisorToken}}
+
+> {% client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); }); %}
+
+### ...but cannot change it (403)
+PUT {{host}}/api/project/{{projectId}}
+Authorization: Bearer {{supervisorToken}}
+Content-Type: application/json
+
+{ "name": "Hijacked", "goal": "No.", "type": "Operations", "supervisorVisible": true, "workerVisible": true }
+
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
+
+### Outsider sees neither the project nor its tasks (404)
+GET {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{outsiderToken}}
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### Outsider's task list is empty (200)
+GET {{host}}/api/task
+Authorization: Bearer {{outsiderToken}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("no tasks", function () { client.assert(response.body.length === 0, "got " + response.body.length); });
+%}
 
 
 ### ==========================================
-### 6. WORKERS SUBMIT REPORTS
+### 5. TASK ACCEPTANCE
 ### ==========================================
 
-### Worker 1 reports on initial inspection
-### Expected: 201
-POST {{DalcoDemo_HostAddress}}/api/report
+### Worker 1 accepts task 1 (204)
+GET {{host}}/api/task/{{task1Id}}/accept
+Authorization: Bearer {{worker1Token}}
+
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### The supervisor isn't a worker on task 1, so has nothing to accept (404)
+GET {{host}}/api/task/{{task1Id}}/accept
+Authorization: Bearer {{supervisorToken}}
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### Owner sees who accepted (200, acceptedWorkerIds = [worker 1])
+GET {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{ownerToken}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("worker 1 accepted", function () {
+        var ids = response.body.acceptedWorkerIds;
+        client.assert(ids.length === 1 && ids[0] == client.global.get("worker1Id"), "acceptedWorkerIds " + ids);
+    });
+%}
+
+### Worker 1 sees their own acceptance (200, accepted = true)
+GET {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{worker1Token}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("accepted", function () { client.assert(response.body.accepted === true); });
+    client.test("no acceptedWorkerIds for workers", function () { client.assert(response.body.acceptedWorkerIds === undefined); });
+%}
+
+### Worker 2 has not accepted (200, accepted = false)
+GET {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{worker2Token}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("not accepted", function () { client.assert(response.body.accepted === false); });
+%}
+
+
+### ==========================================
+### 6. PROGRESS
+### ==========================================
+
+### Supervisor updates task 1's progress (200)
+PATCH {{host}}/api/task/{{task1Id}}/progress
+Authorization: Bearer {{supervisorToken}}
+Content-Type: application/json
+
+{ "progress": 60, "completed": false }
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("progress is 60", function () { client.assert(response.body.progress === 60, "got " + response.body.progress); });
+%}
+
+### A worker cannot update progress (403)
+PATCH {{host}}/api/task/{{task1Id}}/progress
 Authorization: Bearer {{worker1Token}}
 Content-Type: application/json
-Accept: application/json
+
+{ "progress": 100, "completed": true }
+
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
+
+### Completed needs progress 100 (400)
+PATCH {{host}}/api/task/{{task1Id}}/progress
+Authorization: Bearer {{supervisorToken}}
+Content-Type: application/json
+
+{ "progress": 90, "completed": true }
+
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
+
+### The supervisor cannot edit the whole task (403)
+PUT {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{supervisorToken}}
+Content-Type: application/json
+
+{
+  "name": "Initial Inspection",
+  "goal": "Changed by the supervisor.",
+  "updateFrequency": 7,
+  "progress": 60,
+  "completed": false,
+  "projectId": {{projectId}},
+  "supervisorId": {{supervisorId}},
+  "workerIds": [{{worker1Id}}]
+}
+
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
+
+
+### ==========================================
+### 7. REPORTS
+### ==========================================
+
+### Worker 1 reports on task 1 (201)
+POST {{host}}/api/report
+Authorization: Bearer {{worker1Token}}
+Content-Type: application/json
 
 {
   "message": "Inspected the main building. Most facilities are in good condition.",
-  "difficulties": "Some inspection areas were inaccessible due to ongoing maintenance.",
+  "difficulties": "Some areas were inaccessible due to ongoing maintenance.",
   "taskId": {{task1Id}}
 }
 
-> {% client.global.set("worker1ReportId", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.test("author and project are filled in", function () {
+        client.assert(response.body.authorId == client.global.get("worker1Id"));
+        client.assert(response.body.projectId == client.global.get("projectId"));
+    });
+    client.global.set("worker1ReportId", response.body.id);
+%}
 
-
-### Worker 2 reports on initial inspection
-### Expected: 201
-POST {{DalcoDemo_HostAddress}}/api/report
+### Worker 2 reports on task 1 (201)
+POST {{host}}/api/report
 Authorization: Bearer {{worker2Token}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "message": "Completed inspection of the external facilities. Found several damaged areas.",
-  "difficulties": "Required additional equipment to access the damaged areas.",
+  "difficulties": "Needed extra equipment to reach the damaged areas.",
   "taskId": {{task1Id}}
 }
 
-> {% client.global.set("worker2Report1Id", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("worker2Report1Id", response.body.id);
+%}
 
-
-### Worker 2 reports on equipment setup
-### Expected: 201
-POST {{DalcoDemo_HostAddress}}/api/report
+### Worker 2 reports on task 2 (201)
+POST {{host}}/api/report
 Authorization: Bearer {{worker2Token}}
 Content-Type: application/json
-Accept: application/json
 
 {
-  "message": "Equipment installation is mostly complete. All primary systems are operational.",
-  "difficulties": "One component was missing from the original delivery.",
+  "message": "Equipment installation is mostly complete.",
+  "difficulties": "One component was missing from the delivery.",
   "taskId": {{task2Id}}
 }
 
-> {% client.global.set("worker2Report2Id", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("worker2Report2Id", response.body.id);
+%}
 
-
-### Supervisor submits a report as an assigned worker
-### Expected: 201
-POST {{DalcoDemo_HostAddress}}/api/report
+### The supervisor reports on task 3, where they are a worker (201)
+POST {{host}}/api/report
 Authorization: Bearer {{supervisorToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
-  "message": "Prepared the presentation materials and completed the initial draft.",
+  "message": "Prepared the presentation materials.",
   "difficulties": "Some inspection results are still outstanding.",
   "taskId": {{task3Id}}
 }
 
-> {% client.global.set("supervisorReportId", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.global.set("supervisorReportId", response.body.id);
+%}
 
-
-### ==========================================
-### 7. TEST REPORT AUTHORIZATION
-### ==========================================
-
-### Worker 1 attempts to report on task 2
-### Worker 1 is NOT assigned to task 2.
-### Expected: 403
-POST {{DalcoDemo_HostAddress}}/api/report
+### Worker 1 reports on task 2, which they supervise but don't work on (403)
+POST {{host}}/api/report
 Authorization: Bearer {{worker1Token}}
 Content-Type: application/json
-Accept: application/json
 
-{
-  "message": "This report should not be accepted.",
-  "difficulties": "Not assigned to this task.",
-  "taskId": {{task2Id}}
-}
+{ "message": "Should not be accepted.", "difficulties": "Not a worker on this task.", "taskId": {{task2Id}} }
 
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
 
-### Supervisor attempts to report on task 1
-### Supervisor is not assigned as a worker to task 1.
-### Expected: 403
-POST {{DalcoDemo_HostAddress}}/api/report
-Authorization: Bearer {{supervisorToken}}
+### The owner reports on task 1 (403: not a worker)
+POST {{host}}/api/report
+Authorization: Bearer {{ownerToken}}
 Content-Type: application/json
-Accept: application/json
 
-{
-  "message": "This report should not be accepted.",
-  "difficulties": "Supervisor is not a worker on this task.",
-  "taskId": {{task1Id}}
-}
+{ "message": "Should not be accepted.", "difficulties": "Owner is not a worker.", "taskId": {{task1Id}} }
 
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
 
-### Project owner attempts to submit a report
-### Owner is not assigned as a worker.
-### Expected: 403
-POST {{DalcoDemo_HostAddress}}/api/report
-Authorization: Bearer {{primaryToken}}
+### The outsider reports on task 1 (404: can't see the task)
+POST {{host}}/api/report
+Authorization: Bearer {{outsiderToken}}
 Content-Type: application/json
-Accept: application/json
 
-{
-  "message": "This report should not be accepted.",
-  "difficulties": "Project owner is not assigned as a worker.",
-  "taskId": {{task1Id}}
-}
+{ "message": "Should not be accepted.", "difficulties": "Not involved.", "taskId": {{task1Id}} }
 
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
-### Worker 1 attempts to report on a nonexistent task
-### Expected: 404
-POST {{DalcoDemo_HostAddress}}/api/report
+### Report on a task that does not exist (404)
+POST {{host}}/api/report
 Authorization: Bearer {{worker1Token}}
 Content-Type: application/json
-Accept: application/json
 
-{
-  "message": "This report should not be accepted.",
-  "difficulties": "Task does not exist.",
-  "taskId": 2147483647
-}
+{ "message": "Should not be accepted.", "difficulties": "Task does not exist.", "taskId": 2147483647 }
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
 
 ### ==========================================
-### 8. USERS RETRIEVE THEIR REPORTS
+### 8. WHO READS WHICH REPORTS
 ### ==========================================
 
-### Worker 1 retrieves all their reports
-### Expected: worker 1's own report plus worker 2's report on task 2, which worker 1 supervises
-GET {{DalcoDemo_HostAddress}}/api/report
+### Owner lists task 1's reports (200, both reports)
+GET {{host}}/api/report?taskId={{task1Id}}
+Authorization: Bearer {{ownerToken}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("two reports", function () { client.assert(response.body.length === 2, "got " + response.body.length); });
+%}
+
+### Worker 1 lists reports (200: their own + worker 2's report on task 2, which they supervise)
+GET {{host}}/api/report
 Authorization: Bearer {{worker1Token}}
-Accept: application/json
 
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("two reports", function () { client.assert(response.body.length === 2, "got " + response.body.length); });
+%}
 
-### Worker 2 retrieves all their reports
-### Expected: worker 2's own reports plus the supervisor's report on task 3, which worker 2 supervises
-GET {{DalcoDemo_HostAddress}}/api/report
-Authorization: Bearer {{worker2Token}}
-Accept: application/json
-
-
-### Supervisor retrieves their reports
-### Expected: their own report plus the reports on task 1, which they supervise
-GET {{DalcoDemo_HostAddress}}/api/report
+### Supervisor lists reports (200: their own + the two on task 1, which they supervise)
+GET {{host}}/api/report
 Authorization: Bearer {{supervisorToken}}
-Accept: application/json
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("three reports", function () { client.assert(response.body.length === 3, "got " + response.body.length); });
+%}
+
+### Worker 2 cannot read worker 1's report on a shared task (404)
+GET {{host}}/api/report/{{worker1ReportId}}
+Authorization: Bearer {{worker2Token}}
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### The owner can read every report in the project (200)
+GET {{host}}/api/report/{{worker1ReportId}}
+Authorization: Bearer {{ownerToken}}
+
+> {% client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); }); %}
 
 
-### Worker 1 retrieves their individual report
-### Expected: 200
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
+### ==========================================
+### 9. DELETE REPORTS
+### ==========================================
+
+### The owner can read but not delete a worker's report (403)
+DELETE {{host}}/api/report/{{worker1ReportId}}
+Authorization: Bearer {{ownerToken}}
+
+> {% client.test("403 Forbidden", function () { client.assert(response.status === 403, "got " + response.status); }); %}
+
+### Worker 1 deletes their report (204)
+DELETE {{host}}/api/report/{{worker1ReportId}}
 Authorization: Bearer {{worker1Token}}
-Accept: application/json
+
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### The deleted report is gone (404)
+GET {{host}}/api/report/{{worker1ReportId}}
+Authorization: Bearer {{worker1Token}}
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
 
-### Worker 2 retrieves their individual report
-### Expected: 200
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker2Report1Id}}
+### ==========================================
+### 10. CASCADES AND CLEANUP
+### ==========================================
+
+### Deleting task 2 removes its reports (204)
+DELETE {{host}}/api/task/{{task2Id}}
+Authorization: Bearer {{ownerToken}}
+
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### Worker 2's report on task 2 is gone with it (404)
+GET {{host}}/api/report/{{worker2Report2Id}}
 Authorization: Bearer {{worker2Token}}
-Accept: application/json
 
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
-### Worker 2 retrieves their second report
-### Expected: 200
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker2Report2Id}}
-Authorization: Bearer {{worker2Token}}
-Accept: application/json
-
-
-### Supervisor retrieves their individual report
-### Expected: 200
-GET {{DalcoDemo_HostAddress}}/api/report/{{supervisorReportId}}
+### Deleting the supervisor's account keeps task 1, without a supervisor (204)
+DELETE {{host}}/api/user
 Authorization: Bearer {{supervisorToken}}
-Accept: application/json
 
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
 
-### ==========================================
-### 9. TEST REPORT OWNERSHIP
-### ==========================================
+### Task 1 still exists with supervisorId null (200)
+GET {{host}}/api/task/{{task1Id}}
+Authorization: Bearer {{ownerToken}}
 
-### Worker 2 attempts to access worker 1's report
-### Worker 2 is neither author, project owner nor task supervisor.
-### Expected: 404
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
-Authorization: Bearer {{worker2Token}}
-Accept: application/json
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("supervisorId is null", function () { client.assert(response.body.supervisorId === null, "got " + response.body.supervisorId); });
+%}
 
+### Deleting the project removes the remaining tasks and reports (204)
+DELETE {{host}}/api/project/{{projectId}}
+Authorization: Bearer {{ownerToken}}
 
-### Worker 1 attempts to access worker 2's report
-### Expected: 404
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker2Report1Id}}
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### Task 1 is gone (404)
+GET {{host}}/api/task/{{task1Id}}
 Authorization: Bearer {{worker1Token}}
-Accept: application/json
 
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
-### Project owner reads worker 1's report
-### Owners can read every report in their projects.
-### Expected: 200
-GET {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
-
-
-### ==========================================
-### 10. DELETE REPORTS
-### ==========================================
-
-### Worker 1 deletes their report
-DELETE {{DalcoDemo_HostAddress}}/api/report/{{worker1ReportId}}
+### Delete worker 1 (204)
+DELETE {{host}}/api/user
 Authorization: Bearer {{worker1Token}}
-Accept: application/json
 
-### Worker 2 deletes their first report
-DELETE {{DalcoDemo_HostAddress}}/api/report/{{worker2Report1Id}}
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### Delete worker 2 (204)
+DELETE {{host}}/api/user
 Authorization: Bearer {{worker2Token}}
-Accept: application/json
 
-### Worker 2 deletes their second report
-DELETE {{DalcoDemo_HostAddress}}/api/report/{{worker2Report2Id}}
-Authorization: Bearer {{worker2Token}}
-Accept: application/json
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
 
-### Supervisor deletes their report
-DELETE {{DalcoDemo_HostAddress}}/api/report/{{supervisorReportId}}
-Authorization: Bearer {{supervisorToken}}
-Accept: application/json
+### Delete the outsider (204)
+DELETE {{host}}/api/user
+Authorization: Bearer {{outsiderToken}}
 
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
 
-### ==========================================
-### 11. CLEANUP TASKS AND PROJECT
-### ==========================================
+### Delete the owner (204)
+DELETE {{host}}/api/user
+Authorization: Bearer {{ownerToken}}
 
-### Delete task 1
-DELETE {{DalcoDemo_HostAddress}}/api/task/{{task1Id}}
-Authorization: Bearer {{primaryToken}}
-
-### Delete task 2
-DELETE {{DalcoDemo_HostAddress}}/api/task/{{task2Id}}
-Authorization: Bearer {{primaryToken}}
-
-### Delete task 3
-DELETE {{DalcoDemo_HostAddress}}/api/task/{{task3Id}}
-Authorization: Bearer {{primaryToken}}
-
-### Delete project
-DELETE {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
-Authorization: Bearer {{primaryToken}}
-f
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}

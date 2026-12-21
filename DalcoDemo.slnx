@@ -1,3 +1,6 @@
 <Solution>
   <Project Path="DalcoDemo/DalcoDemo.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/DalcoDemo.Tests/DalcoDemo.Tests.csproj" />
+  </Folder>
 </Solution>

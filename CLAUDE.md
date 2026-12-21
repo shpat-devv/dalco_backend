@@ -15,7 +15,8 @@ dotnet build DalcoDemo.slnx                                   # build API + test
 dotnet run --project DalcoDemo/DalcoDemo.csproj --launch-profile http   # API on http://localhost:5148
 dotnet ef database update --project DalcoDemo/DalcoDemo.csproj          # apply migrations to dalco.db
 dotnet ef migrations add <Name> --project DalcoDemo/DalcoDemo.csproj    # new migration
-dotnet run --project tests/DalcoDemo.HttpTests/DalcoDemo.HttpTests.csproj  # end-to-end checks
+dotnet test --solution DalcoDemo.slnx                          # all tests (xUnit v3, Microsoft.Testing.Platform)
+dotnet test --solution DalcoDemo.slnx --filter-class "DalcoDemo.Tests.TaskTests"   # one class
 ```
 
 The API needs `Jwt__Key` (see Secrets below); `dotnet ef` also runs `Program.cs` and needs it.
@@ -24,10 +25,13 @@ In Development, OpenAPI is served at `/openapi/v1.json` and the Scalar UI at `/s
 
 ### Testing
 
-There is no unit-test framework. Testing is end-to-end over HTTP:
+Testing is integration testing over HTTP; there are no unit tests of controllers in isolation.
 
-- **`tests/DalcoDemo.HttpTests`** (in the `.slnx`; run it after any behavior change): a console runner that creates a temporary SQLite database, checks the `Tasks.UserId` → `SupervisorId` migration with seeded data, hosts the API in-process with `WebApplicationFactory` (own random JWT key, raised rate limit, Production environment) and runs PASS/FAIL checks for auth, access rules, validation, paging and cascades. Exit code 1 on failure. Add a `Check(...)` there for new behavior.
-- **JetBrains HTTP Client**: start the API on `:5148`, then run `DalcoDemo/HttpTests/Test.http` (full owner/supervisor/worker scenario) or `DalcoDemo.http` (user/project edge cases). Requests are ordered and depend on variables captured from earlier responses, so run each file top to bottom. Expected statuses are in the request comments.
+- **`tests/DalcoDemo.Tests`** (xUnit v3, in the `.slnx`; run it after any behavior change and add tests for new behavior). `global.json` opts `dotnet test` into Microsoft.Testing.Platform, which xUnit v3 4.x requires on the .NET 10+ SDK.
+  - `Infrastructure/ApiFactory.cs`: `WebApplicationFactory<Program>` with a temporary SQLite file (migrated on start, deleted on dispose), a random JWT key and a high rate limit, Production environment. Settings go through `UseSetting`, because `Program.cs` reads the JWT key and rate limit before `Build()`. `WithDb` gives direct database access for checks the API doesn't expose.
+  - `Infrastructure/Api.cs`: `Api` (send requests; `NewUser`, `NewProject`, `NewTask`, `NewReport`, body builders), `ApiResponse.Expect(status)` (fails with the response body), and `Scenario.Create` (owner, supervisor, two workers, outsider, one project with one task).
+  - Test classes derive from `ApiTestBase` (one API and database per class via `IClassFixture`; classes run in parallel). Tests create their own uniquely named users, so they don't depend on order. `RateLimitTests` uses its own factory with a limit of 3. `MigrationTests` checks that all migrations apply, the model has no pending changes, and seeded pre-rename data survives (`Tasks.UserId` → `SupervisorId`, visibility columns, lower-cased usernames).
+- **JetBrains HTTP Client**: start the API on `:5148`, then use "Run All Requests in File" on `DalcoDemo/HttpTests/Test.http` (full owner/supervisor/worker scenario) or `DalcoDemo.http` (user/project edge cases). The first request sets a fresh `runId`, each request asserts its status with `client.test`, and the files clean up after themselves. Requests depend on values captured from earlier responses, so run each file top to bottom. `appsettings.Development.json` raises the auth rate limit to 100/min so both files fit in one minute.
 
 ## Architecture
 

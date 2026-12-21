@@ -1,54 +1,97 @@
-# Dalco Demo
+# Dalco
 
-purpose of this is to have a minimal demo of my project.
+A small project-management demo: owners create projects, split them into tasks, assign a supervisor and workers, and workers file reports on their tasks.
 
-goal: Create a fullstack web application using .NET Core 10 and angular with crud operation
+Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF Core on **SQLite** and JWT authentication. The frontend and deployment are planned (see [Roadmap](#roadmap)).
 
+## Getting started
 
-The project should have the following:
+Requirements: .NET 10 SDK and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
 
-### Models
+1. **Set the JWT signing key** in `DalcoDemo/.env` (template: `.env.example`; at least 64 bytes):
+   ```bash
+   echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoDemo/.env
+   ```
+   A real `Jwt__Key` environment variable overrides the file.
+2. **Create the database** (`DalcoDemo/dalco.db`):
+   ```bash
+   dotnet ef database update --project DalcoDemo/DalcoDemo.csproj
+   ```
+3. **Run the API** on http://localhost:5148:
+   ```bash
+   dotnet run --project DalcoDemo/DalcoDemo.csproj --launch-profile http
+   ```
 
-User Model
-Project Model
-Task Model
-Report Model
+In Development, the OpenAPI document is at `/openapi/v1.json` and the Scalar UI at `/scalar`.
 
-### Controllers
+## API overview
 
-User Controller
-Project Controller
-Task Controller
-Report Controller
+All endpoints except register, login, refresh and logout need a `Bearer` access token.
 
-### Database
+| Area | Endpoints |
+|------|-----------|
+| Users | `POST api/user/register`, `login`, `refresh`, `logout`, `logout-all` · `GET api/user` · `DELETE api/user` |
+| Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` |
+| Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `GET api/task/{id}/accept` |
+| Reports | `POST/GET api/report` · `GET/DELETE api/report/{id}` |
 
-PostgreSQL
-EF Core Context
+List endpoints are paged with `?page=&pageSize=` (max 100).
 
-### Authentication
+**Who can do what**
 
-JWT Tokens
+- **Owner** of a project can see and change the project and all of its tasks.
+- **Supervisor** of a task can see it, update its progress and read its reports.
+- **Workers** assigned to a task can see it, accept it and file reports on it.
+- Report authors can delete their own reports.
 
-### Hosting/Deployment/Containerization
+Anything you can't see returns `404`; things you can see but aren't allowed to change return `403`.
 
-AWS
-Github Actions
-Docker
+**Auth:** access tokens are short-lived JWTs (15 min by default); refresh tokens last 7 days and rotate on every use. Login, register and refresh are rate limited per IP. Settings live under `Jwt` and `RateLimiting` in `appsettings.json`.
 
-by the user who owns the project
+## Testing
 
-## HTTP and task API checks
-
-Build the solution and run the isolated end-to-end HTTP checks from the repository root:
+### Automated tests
 
 ```bash
-dotnet build DalcoDemo.slnx
-dotnet run --project tests/DalcoDemo.HttpTests/DalcoDemo.HttpTests.csproj --no-build
+dotnet test --solution DalcoDemo.slnx
 ```
 
-The runner creates a uniquely named SQLite database under `tests/DalcoDemo.HttpTests`, applies the EF Core migrations, seeds a task using the old `Tasks.UserId` column, and verifies that the migration preserves that value as `SupervisorId`. It then launches the API against that temporary database and removes the database and SQLite sidecar files when finished; it does not use or alter `DalcoDemo/dalco.db`.
+`tests/DalcoDemo.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs no running API and no `.env`: each test class gets its own temporary SQLite database and a random JWT key, and `dalco.db` is never touched. The tests also run from Rider's test explorer.
 
-For the JetBrains HTTP Client workflow, start the API on `http://localhost:5148`, then run `DalcoDemo/HttpTests/Test.http`. Each run uses a timestamp in its usernames and project name, captures the created task IDs, exercises task listing, retrieval, update, and cleanup, and avoids the fixed-name collisions from earlier runs.
+### Manual requests
 
-To migrate the normal development database after pulling schema changes, install the EF Core CLI tool if needed and run `dotnet ef database update --project DalcoDemo/DalcoDemo.csproj` from the repository root. The task supervisor migration renames `Tasks.UserId` to `Tasks.SupervisorId` without dropping existing values.
+With the API running on `:5148`, open these files in Rider / the JetBrains HTTP Client and use **Run All Requests in File**:
+
+- `DalcoDemo/HttpTests/Test.http`: full owner / supervisor / worker scenario
+- `DalcoDemo/HttpTests/DalcoDemo.http`: user and project edge cases
+
+Each run uses fresh usernames, checks every response status (see the Tests tab) and deletes what it created. Run them in order: later requests use ids and tokens captured from earlier ones. In Development the auth rate limit is raised to 100 per minute so the files can run back to back.
+
+## Project layout
+
+```
+DalcoDemo/
+  Controllers/   User, Project, Task, Report endpoints
+  Data/          AppDbContext and access (visibility) queries
+  Dtos/          Request/response records and validation
+  Models/        EF Core entities
+  Migrations/    EF Core migrations
+  Services/      Auth tokens, .env loader, helpers
+  HttpTests/     .http request files
+  Program.cs     App setup and wiring
+tests/
+  DalcoDemo.Tests/  xUnit integration tests (in-memory API, temporary SQLite database)
+```
+
+## TODO
+- [ ] Test project throughout 
+- [ ] Set Up Timed Intervals
+    - Configure Timed Intervals
+    - Connect with database
+    - Configure Task 
+- [ ] Setup Email API
+- [ ] Switch to PostgreSQL
+- [ ] Docker / docker-compose for API + database
+- [ ] GitHub Actions: build and test on every push
+- [x] Automated test project (`dotnet test`)
+- [ ] Run the tests in CI

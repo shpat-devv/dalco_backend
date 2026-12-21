@@ -14,6 +14,9 @@
                   <Item>
                     <option name="path" value="DalcoDemo/appsettings.json" />
                   </Item>
+                  <Item>
+                    <option name="path" value="DalcoDemo/appsettings.Development.json" />
+                  </Item>
                 </list>
               </option>
             </SchemaInfo>

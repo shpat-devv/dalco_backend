@@ -1,47 +1,55 @@
-### DalcoDemo API smoke and edge-case requests
-# Run requests in order. Change runId before a new run; these requests create and later delete the
-# two users and project below. The cleanup requests should only be used for these test identities.
-# The API's default local URL may differ; update this value to match the running profile.
-@DalcoDemo_HostAddress = http://localhost:5148
-@runId = change-me-2026
-@primaryUsername = demo_{{runId}}
-@primaryEmail = demo_{{runId}}@example.test
-@secondaryUsername = demo2_{{runId}}
-@secondaryEmail = demo2_{{runId}}@example.test
-@testPassword = Test-Only-Password-123!
-@projectName = Field audit {{runId}}
-@updatedProjectName = Field audit updated {{runId}}
+### DalcoDemo API: user and project edge cases
+# Start the API (dotnet run --project DalcoDemo/DalcoDemo.csproj --launch-profile http), then run this file
+# top to bottom ("Run All Requests in File"). Every request asserts its expected status; results show in the
+# Tests tab. Each run uses fresh usernames (request 01 sets runId) and deletes what it created at the end.
+# The automated suite in tests/DalcoDemo.Tests covers the same rules (and more) without a running API.
+@host = http://localhost:5148
+@password = Test-Only-Password-123!
 
 ### 01 - Protected endpoint without a token (expected 401)
-GET {{DalcoDemo_HostAddress}}/api/user
+< {% client.global.set("runId", Date.now().toString().slice(-9)); %}
+GET {{host}}/api/user
 Accept: application/json
+
+> {% client.test("401 without token", function () { client.assert(response.status === 401, "got " + response.status); }); %}
 
 ### 02 - Register the primary test user (expected 201)
-POST {{DalcoDemo_HostAddress}}/api/user/register
+POST {{host}}/api/user/register
 Content-Type: application/json
-Accept: application/json
 
 {
-  "username": "{{primaryUsername}}",
-  "email": "{{primaryEmail}}",
-  "password": "{{testPassword}}"
+  "username": "Demo_{{runId}}",
+  "email": "Demo_{{runId}}@Example.test",
+  "password": "{{password}}"
 }
 
-### 03 - Duplicate username (expected 409 Conflict)
-POST {{DalcoDemo_HostAddress}}/api/user/register
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.test("username and email are stored lower-case", function () {
+        client.assert(response.body.username === "demo_" + client.global.get("runId"), response.body.username);
+        client.assert(response.body.email === "demo_" + client.global.get("runId") + "@example.test", response.body.email);
+    });
+    client.test("role is User and no password hash is returned", function () {
+        client.assert(response.body.role === "User");
+        client.assert(response.body.hashedPass === undefined);
+    });
+%}
+
+### 03 - Duplicate username, different case (expected 409)
+POST {{host}}/api/user/register
 Content-Type: application/json
-Accept: application/json
 
 {
-  "username": "{{primaryUsername}}",
-  "email": "duplicate-{{primaryEmail}}",
-  "password": "{{testPassword}}"
+  "username": "DEMO_{{runId}}",
+  "email": "other_{{runId}}@example.test",
+  "password": "{{password}}"
 }
 
-### 04 - Empty registration values (expected 400 Bad Request)
-POST {{DalcoDemo_HostAddress}}/api/user/register
+> {% client.test("409 Conflict", function () { client.assert(response.status === 409, "got " + response.status); }); %}
+
+### 04 - Empty registration values (expected 400 problem details)
+POST {{host}}/api/user/register
 Content-Type: application/json
-Accept: application/json
 
 {
   "username": "",
@@ -49,223 +57,293 @@ Accept: application/json
   "password": ""
 }
 
-### 05 - Login with username and save the token (expected 200)
-POST {{DalcoDemo_HostAddress}}/api/user/login
+> {%
+    client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); });
+    client.test("lists the invalid fields", function () {
+        client.assert(response.body.errors.Username && response.body.errors.Email && response.body.errors.Password);
+    });
+%}
+
+### 05 - Username containing '@' (expected 400)
+POST {{host}}/api/user/register
 Content-Type: application/json
-Accept: application/json
 
 {
-  "usernameOrEmail": "{{primaryUsername}}",
-  "password": "{{testPassword}}"
+  "username": "a@b{{runId}}",
+  "email": "at_{{runId}}@example.test",
+  "password": "{{password}}"
 }
 
-> {% client.global.set("primaryToken", response.body.accessToken); %}
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
 
-### 06 - Login with email (expected 200)
-POST {{DalcoDemo_HostAddress}}/api/user/login
+### 06 - Login with username and save the tokens (expected 200)
+POST {{host}}/api/user/login
 Content-Type: application/json
-Accept: application/json
 
 {
-  "usernameOrEmail": "{{primaryEmail}}",
-  "password": "{{testPassword}}"
+  "usernameOrEmail": "demo_{{runId}}",
+  "password": "{{password}}"
 }
 
-### 07 - Login with an incorrect password (expected 401)
-POST {{DalcoDemo_HostAddress}}/api/user/login
+> {%
+    client.test("200 OK with tokens", function () {
+        client.assert(response.status === 200, "got " + response.status);
+        client.assert(response.body.accessToken && response.body.refreshToken);
+    });
+    client.global.set("primaryToken", response.body.accessToken);
+    client.global.set("primaryRefreshToken", response.body.refreshToken);
+%}
+
+### 07 - Login with the email in another case (expected 200)
+POST {{host}}/api/user/login
 Content-Type: application/json
-Accept: application/json
 
 {
-  "usernameOrEmail": "{{primaryUsername}}",
+  "usernameOrEmail": "DEMO_{{runId}}@EXAMPLE.TEST",
+  "password": "{{password}}"
+}
+
+> {% client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); }); %}
+
+### 08 - Login with a wrong password (expected 401)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "demo_{{runId}}",
   "password": "Wrong-Password-123!"
 }
 
-### 08 - Current user profile (expected 200)
-GET {{DalcoDemo_HostAddress}}/api/user
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
 
-### 10 - Register the second test user for ownership checks (expected 201)
-POST {{DalcoDemo_HostAddress}}/api/user/register
+### 09 - Current user profile (expected 200)
+GET {{host}}/api/user
+Authorization: Bearer {{primaryToken}}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("primaryId", response.body.id);
+%}
+
+### 10 - Logout revokes the refresh token (expected 204)
+POST {{host}}/api/user/logout
 Content-Type: application/json
-Accept: application/json
 
 {
-  "username": "{{secondaryUsername}}",
-  "email": "{{secondaryEmail}}",
-  "password": "{{testPassword}}"
+  "refreshToken": "{{primaryRefreshToken}}"
 }
 
-### 11 - Login as the second test user and save the token (expected 200)
-POST {{DalcoDemo_HostAddress}}/api/user/login
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### 11 - The logged-out refresh token no longer works (expected 401)
+POST {{host}}/api/user/refresh
 Content-Type: application/json
-Accept: application/json
 
 {
-  "usernameOrEmail": "{{secondaryUsername}}",
-  "password": "{{testPassword}}"
+  "refreshToken": "{{primaryRefreshToken}}"
 }
 
-> {% client.global.set("secondaryToken", response.body.accessToken); %}
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
 
-### 12 - Create a project as the primary user and save its ID (expected 201)
-POST {{DalcoDemo_HostAddress}}/api/project
-Authorization: Bearer {{primaryToken}}
+### 12 - Register the second test user for ownership checks (expected 201)
+POST {{host}}/api/user/register
 Content-Type: application/json
-Accept: application/json
 
 {
-  "name": "{{projectName}}",
+  "username": "demo2_{{runId}}",
+  "email": "demo2_{{runId}}@example.test",
+  "password": "{{password}}"
+}
+
+> {% client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); }); %}
+
+### 13 - Login as the second test user (expected 200)
+POST {{host}}/api/user/login
+Content-Type: application/json
+
+{
+  "usernameOrEmail": "demo2_{{runId}}",
+  "password": "{{password}}"
+}
+
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.global.set("secondaryToken", response.body.accessToken);
+%}
+
+### 14 - Create a project as the primary user (expected 201)
+POST {{host}}/api/project
+Authorization: Bearer {{primaryToken}}
+Content-Type: application/json
+
+{
+  "name": "Field audit {{runId}}",
   "goal": "Track inspection tasks, owners, and completion dates for a field audit.",
   "type": "Operations",
-  "aiIntegration": false,
   "supervisorVisible": true,
   "workerVisible": true
 }
 
-> {% client.global.set("projectId", response.body.id); %}
+> {%
+    client.test("201 Created", function () { client.assert(response.status === 201, "got " + response.status); });
+    client.test("owned by the caller", function () {
+        client.assert(response.body.ownerId === client.global.get("primaryId"), "ownerId " + response.body.ownerId);
+    });
+    client.test("Location points at the project", function () {
+        client.assert(response.headers.valueOf("Location").endsWith("/api/project/" + response.body.id));
+    });
+    client.global.set("projectId", response.body.id);
+%}
 
-### 13 - Create a project with empty required values (expected 400)
-POST {{DalcoDemo_HostAddress}}/api/project
+### 15 - Create a project with empty values (expected 400)
+POST {{host}}/api/project
 Authorization: Bearer {{primaryToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "",
   "goal": "",
   "type": "",
-  "aiIntegration": false,
   "supervisorVisible": false,
   "workerVisible": false
 }
 
-### 14 - Create a project with a name longer than 50 characters (expected 400)
-POST {{DalcoDemo_HostAddress}}/api/project
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
+
+### 16 - Create a project with a name over 50 characters (expected 400)
+POST {{host}}/api/project
 Authorization: Bearer {{primaryToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "This project name is intentionally longer than the fifty-character maximum",
-  "goal": "Exercise the model length validation.",
+  "goal": "Exercise the length validation.",
   "type": "Operations",
-  "aiIntegration": false,
   "supervisorVisible": true,
   "workerVisible": true
 }
 
-### 15 - List projects visible to the primary user (expected 200; includes the created project)
-GET {{DalcoDemo_HostAddress}}/api/project
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
 
-### 16 - Get the created project as its owner (expected 200)
-GET {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+### 17 - List projects (expected 200, includes the new project)
+GET {{host}}/api/project?page=1&pageSize=100
 Authorization: Bearer {{primaryToken}}
-Accept: application/json
 
-### 17 - Get a project ID that does not exist (expected 404)
-GET {{DalcoDemo_HostAddress}}/api/project/2147483647
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("contains the project", function () {
+        var id = client.global.get("projectId");
+        client.assert(response.body.some(function (p) { return p.id == id; }));
+    });
+%}
+
+### 18 - Page size over 100 (expected 400)
+GET {{host}}/api/project?pageSize=101
 Authorization: Bearer {{primaryToken}}
-Accept: application/json
 
-### 18 - Another user cannot read the primary user's project (expected 404)
-GET {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
+
+### 19 - Get the project as its owner (expected 200)
+GET {{host}}/api/project/{{projectId}}
+Authorization: Bearer {{primaryToken}}
+
+> {% client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); }); %}
+
+### 20 - Get a project that does not exist (expected 404)
+GET {{host}}/api/project/2147483647
+Authorization: Bearer {{primaryToken}}
+
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### 21 - Another user cannot see the project (expected 404)
+GET {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{secondaryToken}}
-Accept: application/json
 
-### 19 - Another user cannot update the primary user's project (expected 404)
-PUT {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### 22 - Another user cannot update the project (expected 404: they can't see it)
+PUT {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{secondaryToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "Unauthorized change",
   "goal": "This update should not be applied.",
   "type": "Operations",
-  "aiIntegration": false,
   "supervisorVisible": false,
   "workerVisible": false
 }
 
-### 20 - Update the project as its owner (expected 200)
-PUT {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### 23 - Update the project as its owner (expected 200)
+PUT {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{primaryToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
-  "name": "{{updatedProjectName}}",
+  "name": "Field audit updated {{runId}}",
   "goal": "Confirm the owner can update project details.",
   "type": "Operations",
-  "aiIntegration": true,
   "supervisorVisible": true,
   "workerVisible": false
 }
 
-### 21 - Empty project values on update (expected 400)
-# Update is validated like create. The next request re-sends valid data.
-PUT {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {%
+    client.test("200 OK", function () { client.assert(response.status === 200, "got " + response.status); });
+    client.test("changes are returned", function () {
+        client.assert(response.body.name === "Field audit updated " + client.global.get("runId"));
+        client.assert(response.body.workerVisible === false);
+    });
+%}
+
+### 24 - Update with empty values (expected 400; the project keeps its values)
+PUT {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{primaryToken}}
 Content-Type: application/json
-Accept: application/json
 
 {
   "name": "",
   "goal": "",
   "type": "",
-  "aiIntegration": false,
   "supervisorVisible": false,
   "workerVisible": false
 }
 
-### 22 - Restore valid project values after the update edge case (expected 200)
-PUT {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
-Authorization: Bearer {{primaryToken}}
-Content-Type: application/json
-Accept: application/json
+> {% client.test("400 Bad Request", function () { client.assert(response.status === 400, "got " + response.status); }); %}
 
-{
-  "name": "{{updatedProjectName}}",
-  "goal": "Restored valid test data before cleanup.",
-  "type": "Operations",
-  "aiIntegration": true,
-  "supervisorVisible": true,
-  "workerVisible": false
-}
-
-### 23 - Another user cannot delete the primary user's project (expected 404)
-DELETE {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+### 25 - Another user cannot delete the project (expected 404)
+DELETE {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{secondaryToken}}
-Accept: application/json
 
-### 24 - Delete the project as its owner (expected 204 No Content)
-# Cleanup: only deletes the project created by request 12.
-DELETE {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
+
+### 26 - Delete the project as its owner (expected 204)
+DELETE {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{primaryToken}}
-Accept: application/json
 
-### 25 - Confirm the deleted project is not found (expected 404)
-GET {{DalcoDemo_HostAddress}}/api/project/{{projectId}}
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### 27 - The deleted project is gone (expected 404)
+GET {{host}}/api/project/{{projectId}}
 Authorization: Bearer {{primaryToken}}
-Accept: application/json
 
-### 26 - Delete a project ID that does not exist (expected 404)
-DELETE {{DalcoDemo_HostAddress}}/api/project/2147483647
-Authorization: Bearer {{primaryToken}}
-Accept: application/json
+> {% client.test("404 Not Found", function () { client.assert(response.status === 404, "got " + response.status); }); %}
 
-### 27 - Delete the secondary test user (expected 204 No Content)
-# Cleanup: only deletes the account created by request 10.
-DELETE {{DalcoDemo_HostAddress}}/api/user
+### 28 - Delete the second test user (expected 204)
+DELETE {{host}}/api/user
 Authorization: Bearer {{secondaryToken}}
-Accept: application/json
 
-### 28 - Delete the primary test user (expected 204 No Content)
-# Cleanup: only deletes the account created by request 02; run after deleting its project.
-DELETE {{DalcoDemo_HostAddress}}/api/user
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
+
+### 29 - A deleted user's access token is rejected at once (expected 401)
+GET {{host}}/api/user
+Authorization: Bearer {{secondaryToken}}
+
+> {% client.test("401 Unauthorized", function () { client.assert(response.status === 401, "got " + response.status); }); %}
+
+### 30 - Delete the primary test user (expected 204)
+DELETE {{host}}/api/user
 Authorization: Bearer {{primaryToken}}
-Accept: application/json
+
+> {% client.test("204 No Content", function () { client.assert(response.status === 204, "got " + response.status); }); %}
