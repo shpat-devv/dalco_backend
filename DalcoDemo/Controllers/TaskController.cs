@@ -16,7 +16,7 @@ namespace DalcoDemo.Controllers;
 public class TaskController(AppDbContext db) : ControllerBase
 {
     [HttpPost]
-    public async Task<ActionResult<TaskOwnerResponse>> Create(TaskCreateDto request)
+    public async Task<ActionResult<TaskResponse>> Create(TaskCreateDto request)
     {
         var referenceError = await ValidateReferences(request);
         if (referenceError is not null)
@@ -47,11 +47,11 @@ public class TaskController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return CreatedAtAction(nameof(Get), new { id = task.Id }, TaskWorkerResponse.From(task, request.WorkerIds));
+        return CreatedAtAction(nameof(Get), new { id = task.Id }, await ToResponse(task));
     }
 
     [HttpGet("{taskId}/accept")]
-    public async Task<ActionResult<TaskWorkerResponse>> AcceptTask(int taskId)
+    public async Task<IActionResult> AcceptTask(int taskId)
     {
         var taskUser = await db.TaskUsers.FirstOrDefaultAsync(tu => tu.TaskId == taskId && tu.UserId == User.GetUserId());
         if (taskUser is null)
@@ -60,40 +60,22 @@ public class TaskController(AppDbContext db) : ControllerBase
         taskUser.Accepted = true;
         await db.SaveChangesAsync();
 
-        return Ok();
+        return NoContent();
     }
 
     [HttpGet]
-    public async (Task<ActionResult<List<TaskOwnerResponse>>>, Task<List<TaskWorkerResponse>>)GetAll([FromQuery] PageQuery paging, [FromQuery] int? projectId)
+    public async Task<ActionResult<List<TaskResponse>>> GetAll([FromQuery] PageQuery paging, [FromQuery] int? projectId)
     {
-        //Default query, if a project is specified, filter by project, otherwise, return all tasks visible to the user
         var query = db.TasksVisibleTo(User.GetUserId()).AsNoTracking();
         if (projectId is not null)
             query = query.Where(t => t.ProjectId == projectId);
 
-        //Get all tasks using the query
         var tasks = await query
             .OrderBy(t => t.Id)
             .Skip(paging.Skip).Take(paging.PageSize)
             .ToListAsync();
 
-        //Convert to int array
-        var taskIds = tasks.Select(t => t.Id).ToArray();
-        
-        //Get workers
-        var workers = (await db.TaskUsers
-                .Where(tu => taskIds.Contains(tu.TaskId))
-                .Select(tu => new { tu.TaskId, tu.UserId })
-                .ToListAsync())
-            .ToLookup(tu => tu.TaskId, tu => tu.UserId);
-        
-        
-        var returnTasks = tasks.Select(t => TaskResponse.From(t, workers[t.Id].ToList())).ToList();
-        
-        if (workers.Contains(User.GetUserId()))
-            returnTasks = returnTasks.Where(t => workers[t.Id].Contains(User.GetUserId())).ToList();
-        
-        return Ok(returnTasks);
+        return Ok(await ToResponses(tasks));
     }
 
     [HttpGet("{id:int}")]
@@ -103,7 +85,7 @@ public class TaskController(AppDbContext db) : ControllerBase
         if (task is null)
             return NotFound();
 
-        return Ok(TaskResponse.From(task, await WorkerIdsOf(id)));
+        return Ok(await ToResponse(task));
     }
 
     [HttpPut("{id:int}")]
@@ -143,7 +125,7 @@ public class TaskController(AppDbContext db) : ControllerBase
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
 
-        return Ok(TaskResponse.From(task, request.WorkerIds));
+        return Ok(await ToResponse(task));
     }
 
     [HttpPatch("{id:int}/progress")]
@@ -158,7 +140,7 @@ public class TaskController(AppDbContext db) : ControllerBase
         task.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
-        return Ok(TaskResponse.From(task, await WorkerIdsOf(id)));
+        return Ok(await ToResponse(task));
     }
 
     [HttpDelete("{id:int}")]
@@ -204,17 +186,40 @@ public class TaskController(AppDbContext db) : ControllerBase
 
         return null;
     }
-
-    /* Checks if user has accepted any tasks in the project
-    private async Task<bool> CheckTasksAccepted(int projectId, int userId)
-    {
-        return await db.TaskUsers.AnyAsync(
-            tu => tu.UserId == userId && 
-                  tu.Accepted && db.Tasks.Any(
-                      t => t.Id == tu.TaskId && t.ProjectId == projectId));
-    }
-    */
     
-    private Task<List<int>> WorkerIdsOf(int taskId) =>
-        db.TaskUsers.Where(tu => tu.TaskId == taskId).Select(tu => tu.UserId).ToListAsync();
+    // The project owner gets the ids of the workers who accepted (TaskOwnerResponse); anyone else who can
+    // see the task (supervisor, worker) gets whether they accepted it themselves (TaskUserResponse).
+    private async Task<List<TaskResponse>> ToResponses(IReadOnlyList<ProjectTask> tasks)
+    {
+        var userId = User.GetUserId();
+        var taskIds = tasks.Select(t => t.Id).Distinct().ToArray();
+        var projectIds = tasks.Select(t => t.ProjectId).Distinct().ToArray();
+
+        var assignments = (await db.TaskUsers.AsNoTracking()
+                .Where(tu => taskIds.Contains(tu.TaskId))
+                .ToListAsync())
+            .ToLookup(tu => tu.TaskId);
+
+        var ownedProjectIds = (await db.Projects
+                .Where(p => projectIds.Contains(p.Id) && p.UserId == userId)
+                .Select(p => p.Id)
+                .ToListAsync())
+            .ToHashSet();
+
+        return tasks.Select(TaskResponse (t) =>
+        {
+            var taskUsers = assignments[t.Id].ToList();
+            var workerIds = taskUsers.Select(tu => tu.UserId).ToList();
+
+            if (ownedProjectIds.Contains(t.ProjectId))
+                return TaskOwnerResponse.From(t, workerIds,
+                    taskUsers.Where(tu => tu.Accepted).Select(tu => tu.UserId).ToList());
+
+            // A supervisor who isn't also an assigned worker has no assignment to accept, so false.
+            return TaskUserResponse.From(t, workerIds,
+                taskUsers.Any(tu => tu.UserId == userId && tu.Accepted));
+        }).ToList();
+    }
+
+    private async Task<TaskResponse> ToResponse(ProjectTask task) => (await ToResponses([task]))[0];
 }

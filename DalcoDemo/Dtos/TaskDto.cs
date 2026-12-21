@@ -20,7 +20,7 @@ public class TaskCreateDto : IValidatableObject
         if (WorkerIds.Any(id => id <= 0) || WorkerIds.Distinct().Count() != WorkerIds.Length)
             yield return new ValidationResult("Worker ids must be positive and unique.", [nameof(WorkerIds)]);
 
-        foreach (var error in TaskProgressDto.CheckConsistency(Progress, Completed)) 
+        foreach (var error in TaskProgressDto.CheckConsistency(Progress, Completed))
             yield return error;
     }
 }
@@ -41,18 +41,32 @@ public class TaskProgressDto : IValidatableObject
     }
 }
 
-
+/// <summary>
+/// Fields every caller who can see the task gets. Always returned as one of the subtypes below;
+/// the attributes make System.Text.Json write the subtype's extra fields (no "$type" property is added).
+/// </summary>
 [JsonDerivedType(typeof(TaskOwnerResponse))]
-public record TaskResponse(
+[JsonDerivedType(typeof(TaskUserResponse))]
+public abstract record TaskResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
     int Progress, bool Completed, int ProjectId, int? SupervisorId,
-    IReadOnlyList<int> WorkerIds)
+    IReadOnlyList<int> WorkerIds);
+
+/// <summary>For the project owner: which assigned workers have accepted the task.</summary>
+public record TaskOwnerResponse(
+    int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
+    int Progress, bool Completed, int ProjectId, int? SupervisorId,
+    IReadOnlyList<int> WorkerIds, IReadOnlyList<int> AcceptedWorkerIds)
+    : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
+        Completed, ProjectId, SupervisorId, WorkerIds)
 {
-    public static TaskResponse From(ProjectTask t, IReadOnlyList<int> workerIds) =>
+    public static TaskOwnerResponse From(
+        ProjectTask t, IReadOnlyList<int> workerIds, IReadOnlyList<int> acceptedWorkerIds) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, workerIds);
+            t.Completed, t.ProjectId, t.SupervisorId, workerIds, acceptedWorkerIds);
 }
 
+/// <summary>For a supervisor or worker: whether the caller has accepted the task.</summary>
 public record TaskUserResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
     int Progress, bool Completed, int ProjectId, int? SupervisorId,
@@ -60,8 +74,7 @@ public record TaskUserResponse(
     : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
         Completed, ProjectId, SupervisorId, WorkerIds)
 {
-    public static TaskUserResponse From(
-        ProjectTask t, IReadOnlyList<int> workerIds, IReadOnlyList<int> acceptedIds) =>
+    public static TaskUserResponse From(ProjectTask t, IReadOnlyList<int> workerIds, bool accepted) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, workerIds, acceptedIds.Contains(t.Id));
+            t.Completed, t.ProjectId, t.SupervisorId, workerIds, accepted);
 }
