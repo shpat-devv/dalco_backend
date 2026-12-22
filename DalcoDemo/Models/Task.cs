@@ -16,4 +16,18 @@ public class ProjectTask
     public required int ProjectId { get; set; }
     // Null when the supervisor's account was deleted; the project owner can assign a new one.
     public int? SupervisorId { get; set; }
+    // When the workers are next told that time is up (UTC, TaskDueRunner). Null while completed.
+    public DateTime? NextUpdateDueAt { get; private set; }
+
+    /// <summary>
+    /// Call after setting UpdateFrequency or Completed. A new, reopened or re-timed task is due a full
+    /// period from now; other edits leave the running period alone.
+    /// </summary>
+    public void Reschedule(bool restart)
+    {
+        if (Completed)
+            NextUpdateDueAt = null;
+        else if (restart || NextUpdateDueAt is null)
+            NextUpdateDueAt = DateTime.UtcNow.AddDays(UpdateFrequency);
+    }
 }

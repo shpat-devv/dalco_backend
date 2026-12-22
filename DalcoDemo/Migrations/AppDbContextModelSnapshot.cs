@@ -17,6 +17,46 @@ namespace DalcoDemo.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("DalcoDemo.Models.OutboxEmail", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("HtmlBody")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TextBody")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("To")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextAttemptAt");
+
+                    b.ToTable("OutboxEmails");
+                });
+
             modelBuilder.Entity("DalcoDemo.Models.Project", b =>
                 {
                     b.Property<int>("Id")
@@ -76,6 +116,9 @@ namespace DalcoDemo.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("NextUpdateDueAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Progress")
                         .HasColumnType("INTEGER");
 
@@ -92,6 +135,8 @@ namespace DalcoDemo.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("NextUpdateDueAt");
 
                     b.HasIndex("ProjectId");
 
@@ -173,6 +218,28 @@ namespace DalcoDemo.Migrations
                     b.ToTable("Reports");
                 });
 
+            modelBuilder.Entity("DalcoDemo.Models.TaskNotification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TaskUserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskUserId");
+
+                    b.ToTable("TaskNotifications");
+                });
+
             modelBuilder.Entity("DalcoDemo.Models.TaskUser", b =>
                 {
                     b.Property<int>("Id")
@@ -209,6 +276,9 @@ namespace DalcoDemo.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("EmailVerifiedAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("HashedPass")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -222,6 +292,9 @@ namespace DalcoDemo.Migrations
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("VerificationSentAt")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -284,6 +357,15 @@ namespace DalcoDemo.Migrations
                     b.HasOne("DalcoDemo.Models.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DalcoDemo.Models.TaskNotification", b =>
+                {
+                    b.HasOne("DalcoDemo.Models.TaskUser", null)
+                        .WithMany()
+                        .HasForeignKey("TaskUserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

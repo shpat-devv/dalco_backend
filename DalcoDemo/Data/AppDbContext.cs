@@ -11,6 +11,8 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
     public DbSet<TaskUser> TaskUsers { get; set; }
     public DbSet<Report> Reports { get; set; }
     public DbSet<RefreshToken> RefreshTokens { get; set; }
+    public DbSet<TaskNotification> TaskNotifications { get; set; }
+    public DbSet<OutboxEmail> OutboxEmails { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -50,6 +52,14 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
                 .HasForeignKey(tu => tu.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<ProjectTask>().HasIndex(t => t.NextUpdateDueAt);
+        modelBuilder.Entity<OutboxEmail>().HasIndex(e => e.NextAttemptAt);
+
+        modelBuilder.Entity<TaskNotification>()
+            .HasOne<TaskUser>().WithMany()
+            .HasForeignKey(notification => notification.TaskUserId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<Report>(report =>
         {

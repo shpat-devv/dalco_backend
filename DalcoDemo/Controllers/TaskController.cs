@@ -13,7 +13,7 @@ namespace DalcoDemo.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/task")]
-public class TaskController(AppDbContext db) : ControllerBase
+public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunner outboxRunner) : ControllerBase
 {
     [HttpPost]
     public async Task<ActionResult<TaskResponse>> Create(TaskCreateDto request)
@@ -33,8 +33,9 @@ public class TaskController(AppDbContext db) : ControllerBase
             ProjectId = request.ProjectId,
             SupervisorId = request.SupervisorId,
         };
+        task.Reschedule(restart: true);
 
-        // Two saves (the assignments need the generated task id), one transaction.
+        // Several saves (assignments need the task id, invitations the assignment ids), one transaction.
         await using var transaction = await db.Database.BeginTransactionAsync();
         db.Tasks.Add(task);
         await db.SaveChangesAsync();
@@ -45,7 +46,10 @@ public class TaskController(AppDbContext db) : ControllerBase
 
         db.TaskUsers.AddRange(taskUsers);
         await db.SaveChangesAsync();
+        await outbox.AddInvitationsAsync(task, taskUsers);
+        await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        outboxRunner.Wake();
 
         return CreatedAtAction(nameof(Get), new { id = task.Id }, await ToResponse(task));
     }
@@ -108,22 +112,29 @@ public class TaskController(AppDbContext db) : ControllerBase
 
         task.Name = request.Name;
         task.Goal = request.Goal;
+        var frequencyChanged = task.UpdateFrequency != request.UpdateFrequency;
         task.UpdateFrequency = request.UpdateFrequency;
         task.UpdatedAt = DateTime.UtcNow;
         task.Progress = request.Progress;
         task.Completed = request.Completed;
         task.ProjectId = request.ProjectId;
         task.SupervisorId = request.SupervisorId;
+        task.Reschedule(restart: frequencyChanged);
 
         // Sync assignments: drop workers no longer listed, add new ones. (TaskId, UserId) is unique.
         var current = await db.TaskUsers.Where(tu => tu.TaskId == id).ToListAsync();
         db.TaskUsers.RemoveRange(current.Where(tu => !request.WorkerIds.Contains(tu.UserId)));
-        db.TaskUsers.AddRange(request.WorkerIds
+        var added = request.WorkerIds
             .Except(current.Select(tu => tu.UserId))
-            .Select(workerId => new TaskUser { TaskId = id, UserId = workerId, Accepted = false }));
+            .Select(workerId => new TaskUser { TaskId = id, UserId = workerId, Accepted = false })
+            .ToList();
+        db.TaskUsers.AddRange(added);
 
         await db.SaveChangesAsync();
+        await outbox.AddInvitationsAsync(task, added);
+        await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        outboxRunner.Wake();
 
         return Ok(await ToResponse(task));
     }
@@ -137,6 +148,7 @@ public class TaskController(AppDbContext db) : ControllerBase
 
         task.Progress = request.Progress;
         task.Completed = request.Completed;
+        task.Reschedule(restart: false);
         task.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
 

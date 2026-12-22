@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using DalcoDemo.Models;
 using DalcoDemo.Dtos;
 using DalcoDemo.Data;
@@ -12,8 +13,13 @@ namespace DalcoDemo.Controllers;
 
 [ApiController]
 [Route("api/user")]
-public class UserController(AppDbContext db, AuthService authService, IPasswordHasher<User> passwordHasher)
-    : ControllerBase
+public class UserController(
+    AppDbContext db,
+    AuthService authService,
+    IPasswordHasher<User> passwordHasher,
+    EmailOutbox outbox,
+    EmailOutboxRunner outboxRunner,
+    IOptions<EmailOptions> emailOptions) : ControllerBase
 {
     private const string InvalidCredentials = "Invalid credentials.";
 
@@ -30,13 +36,22 @@ public class UserController(AppDbContext db, AuthService authService, IPasswordH
         if (await db.Users.AnyAsync(u => u.Username == username || u.Email == email))
             return Conflict("Username or email is already in use.");
 
-        var user = new User { Username = username, Email = email, HashedPass = "", Role = Roles.User };
+        var user = new User
+        {
+            Username = username, Email = email, HashedPass = "", Role = Roles.User,
+            VerificationSentAt = DateTime.UtcNow
+        };
         user.HashedPass = passwordHasher.HashPassword(user, request.Password);
-        db.Users.Add(user);
 
         try
         {
+            // Two saves (the link in the email needs the generated user id), one transaction.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            db.Users.Add(user);
             await db.SaveChangesAsync();
+            outbox.AddVerification(user);
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
         }
         catch (DbUpdateException)
         {
@@ -46,7 +61,33 @@ public class UserController(AppDbContext db, AuthService authService, IPasswordH
             throw;
         }
 
+        outboxRunner.Wake();
         return CreatedAtAction(nameof(Me), UserResponse.From(user));
+    }
+
+    // Always 202, so it doesn't reveal which addresses have an account. At most one email a minute per user.
+    [HttpPost("resend-verification")]
+    [EnableRateLimiting(RateLimits.Auth)]
+    public async Task<IActionResult> ResendVerification(ResendVerificationDto request)
+    {
+        var email = Normalize(request.Email);
+        var now = DateTime.UtcNow;
+        var sentBefore = now.AddMinutes(-1);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var claimed = await db.Users
+            .Where(u => u.Email == email && u.EmailVerifiedAt == null &&
+                        (u.VerificationSentAt == null || u.VerificationSentAt < sentBefore))
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.VerificationSentAt, now));
+        if (claimed == 1)
+        {
+            outbox.AddVerification(await db.Users.AsNoTracking().SingleAsync(u => u.Email == email));
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
+            outboxRunner.Wake();
+        }
+
+        return Accepted();
     }
 
     [HttpPost("login")]
@@ -63,6 +104,11 @@ public class UserController(AppDbContext db, AuthService authService, IPasswordH
         var result = passwordHasher.VerifyHashedPassword(user!, user?.HashedPass ?? DummyHash, request.Password);
         if (user is null || result == PasswordVerificationResult.Failed)
             return Unauthorized(InvalidCredentials);
+
+        // Only after the password check, so this doesn't tell strangers that the account exists.
+        if (emailOptions.Value.RequireVerified && user.EmailVerifiedAt is null)
+            return StatusCode(StatusCodes.Status403Forbidden,
+                "Email address is not verified. Open the link we emailed you, or request a new one.");
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
         {

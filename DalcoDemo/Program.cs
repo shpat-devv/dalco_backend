@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+using Resend;
 
 using DalcoDemo.Services;
 using Microsoft.AspNetCore.Identity;
@@ -98,6 +99,36 @@ builder.Services.AddAuthentication(
 
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
+
+// Notifies workers when a task's update period is over. Also a singleton so tests can trigger a check.
+builder.Services.AddSingleton<TaskDueRunner>();
+builder.Services.AddHostedService(services => services.GetRequiredService<TaskDueRunner>());
+
+// Email: controllers and TaskDueRunner queue emails in the database, EmailOutboxRunner sends them with Resend.
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(builder.Configuration.GetSection(EmailOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+var resendApiKey = builder.Configuration[EmailOptions.ApiKeyName];
+if (!string.IsNullOrWhiteSpace(resendApiKey))
+{
+    builder.Services.AddResend(options =>
+    {
+        options.ApiToken = resendApiKey;
+        options.ThrowExceptions = true; // EmailOutboxRunner relies on this to retry.
+    }).ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(30));
+    builder.Services.AddScoped<IEmailSender, ResendEmailSender>();
+}
+else if (builder.Environment.IsDevelopment())
+    builder.Services.AddScoped<IEmailSender, LogEmailSender>();
+else
+    throw new InvalidOperationException(
+        $"{EmailOptions.ApiKeyName} is missing. Set it in the environment or in DalcoDemo/.env.");
+
+builder.Services.AddSingleton<EmailLinks>();
+builder.Services.AddScoped<EmailOutbox>();
+builder.Services.AddSingleton<EmailOutboxRunner>();
+builder.Services.AddHostedService(services => services.GetRequiredService<EmailOutboxRunner>());
 
 // Login/register/refresh: a fixed number of attempts per client IP per minute, then 429.
 // Behind a reverse proxy / load balancer, configure ForwardedHeaders so the real client IP is used.

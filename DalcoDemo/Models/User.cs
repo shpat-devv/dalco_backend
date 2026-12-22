@@ -18,4 +18,8 @@ public class User
     public required string HashedPass { get; set; }
     [MaxLength(20)]
     public required string Role { get; set; }
+    // Null until the user confirms the address through the emailed link (LinkController). UTC.
+    public DateTime? EmailVerifiedAt { get; set; }
+    // When the last verification email was requested, to limit how often one can be sent. UTC.
+    public DateTime? VerificationSentAt { get; set; }
 }

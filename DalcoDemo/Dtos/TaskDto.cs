@@ -49,32 +49,32 @@ public class TaskProgressDto : IValidatableObject
 [JsonDerivedType(typeof(TaskUserResponse))]
 public abstract record TaskResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
-    int Progress, bool Completed, int ProjectId, int? SupervisorId,
+    int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
     IReadOnlyList<int> WorkerIds);
 
 /// <summary>For the project owner: which assigned workers have accepted the task.</summary>
 public record TaskOwnerResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
-    int Progress, bool Completed, int ProjectId, int? SupervisorId,
+    int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
     IReadOnlyList<int> WorkerIds, IReadOnlyList<int> AcceptedWorkerIds)
     : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
-        Completed, ProjectId, SupervisorId, WorkerIds)
+        Completed, ProjectId, SupervisorId, NextUpdateDueAt, WorkerIds)
 {
     public static TaskOwnerResponse From(
         ProjectTask t, IReadOnlyList<int> workerIds, IReadOnlyList<int> acceptedWorkerIds) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, workerIds, acceptedWorkerIds);
+            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, workerIds, acceptedWorkerIds);
 }
 
 /// <summary>For a supervisor or worker: whether the caller has accepted the task.</summary>
 public record TaskUserResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
-    int Progress, bool Completed, int ProjectId, int? SupervisorId,
+    int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
     IReadOnlyList<int> WorkerIds, bool Accepted)
     : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
-        Completed, ProjectId, SupervisorId, WorkerIds)
+        Completed, ProjectId, SupervisorId, NextUpdateDueAt, WorkerIds)
 {
     public static TaskUserResponse From(ProjectTask t, IReadOnlyList<int> workerIds, bool accepted) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, workerIds, accepted);
+            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, workerIds, accepted);
 }

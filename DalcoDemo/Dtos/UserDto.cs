@@ -31,6 +31,14 @@ public class UserLoginDto
     public required string Password { get; set; }
 }
 
+public class ResendVerificationDto
+{
+    [Required]
+    [MaxLength(50)]
+    [EmailAddress]
+    public required string Email { get; set; }
+}
+
 public class RefreshTokenDto
 {
     [Required]
@@ -38,7 +46,7 @@ public class RefreshTokenDto
     public required string RefreshToken { get; set; }
 }
 
-public record UserResponse(int Id, string Username, string Email, string Role)
+public record UserResponse(int Id, string Username, string Email, string Role, bool EmailVerified)
 {
-    public static UserResponse From(User user) => new(user.Id, user.Username, user.Email, user.Role);
+    public static UserResponse From(User user) => new(user.Id, user.Username, user.Email, user.Role, user.EmailVerifiedAt is not null);
 }
