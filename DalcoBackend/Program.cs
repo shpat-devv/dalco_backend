@@ -23,8 +23,12 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<AiExceptionFilter>();
 });
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DalcoBackendContext")));
+var connectionString = builder.Configuration.GetConnectionString("DalcoBackendContext");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException(
+        "ConnectionStrings__DalcoBackendContext is missing. Set the PostgreSQL connection string in the " +
+        "environment or in DalcoBackend/.env (see .env.example).");
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
 //Gets key from config
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();

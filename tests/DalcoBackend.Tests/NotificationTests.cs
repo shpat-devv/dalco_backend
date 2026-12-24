@@ -173,7 +173,7 @@ public class NotificationTests(ApiFactory factory) : ApiTestBase(factory)
         var dueAt = DateTime.UtcNow - ago;
         await Factory.WithDb(db => db.Tasks.Where(t => t.Id == taskId)
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.NextUpdateDueAt, dueAt)));
-        return dueAt;
+        return (await DueAt(taskId))!.Value; // As stored: PostgreSQL keeps microseconds.
     }
 }
 

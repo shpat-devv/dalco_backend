@@ -2,7 +2,6 @@ using System.Text.Json;
 using DalcoBackend.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace DalcoBackend.Data;
 
@@ -18,21 +17,13 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
     public DbSet<OutboxEmail> OutboxEmails { get; set; }
     public DbSet<TaskAnalysis> TaskAnalyses { get; set; }
 
-    // All times are UTC, but SQLite doesn't store that. Without it, JSON times lack the "Z" and JavaScript
-    // clients read them as local time.
-    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-        configurationBuilder.Properties<DateTime>().HaveConversion<UtcConverter>();
-
-    private class UtcConverter() : ValueConverter<DateTime, DateTime>(
-        time => time, time => DateTime.SpecifyKind(time, DateTimeKind.Utc));
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
         // Relationships are declared without navigation properties so the entities
         // keep serializing as flat rows. The database enforces them and deletes
-        // dependent rows itself (EF Core turns on SQLite foreign keys per connection).
+        // dependent rows itself.
 
         modelBuilder.Entity<Project>()
             .HasOne<User>().WithMany()

@@ -2,19 +2,25 @@
 
 A small project-management demo: owners create projects, split them into tasks, assign a supervisor and workers, and workers file reports on their tasks.
 
-Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF Core on **SQLite** and JWT authentication. The frontend and deployment are planned (see [Roadmap](#roadmap)).
+Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF Core on **PostgreSQL** and JWT authentication. The frontend and deployment are planned (see [Roadmap](#roadmap)).
 
 ## Getting started
 
-Requirements: .NET 10 SDK and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
+Requirements: .NET 10 SDK, PostgreSQL and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
 
 1. **Set the JWT signing key** in `DalcoBackend/.env` (template: `.env.example`; at least 64 bytes):
    ```bash
    echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoBackend/.env
    ```
    A real `Jwt__Key` environment variable overrides the file. To send emails, add your [Resend](https://resend.com) key as `RESEND_API_KEY` (see [Email](#email)).
-2. **Create the database** (`DalcoBackend/dalco.db`):
+2. **Create the database.** Make a user and a database (the user may create databases, which the tests need):
    ```bash
+   sudo -u postgres createuser --createdb --pwprompt dalco
+   sudo -u postgres createdb --owner=dalco dalco
+   ```
+   Add the connection string to `DalcoBackend/.env`, then create the tables:
+   ```bash
+   echo 'ConnectionStrings__DalcoBackendContext=Host=localhost;Database=dalco;Username=dalco;Password=<password>' >> DalcoBackend/.env
    dotnet ef database update --project DalcoBackend/DalcoBackend.csproj
    ```
 3. **Run the API** on http://localhost:5148:
@@ -82,10 +88,11 @@ On your own machine, sign in with `ant auth login` ([ant CLI](https://platform.c
 ### Automated tests
 
 ```bash
+export DALCO_TEST_POSTGRES='Host=localhost;Username=dalco;Password=<password>'
 dotnet test --solution DalcoBackend.slnx
 ```
 
-`tests/DalcoBackend.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs no running API and no `.env`: each test class gets its own temporary SQLite database and a random JWT key, and `dalco.db` is never touched. The tests also run from Rider's test explorer.
+`tests/DalcoBackend.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs a PostgreSQL server but no running API and no `.env`: each test class gets its own temporary database, dropped afterwards, and a random JWT key. Your development database is never touched. The tests also run from Rider's test explorer.
 
 ### Manual requests
 
@@ -109,7 +116,7 @@ DalcoBackend/
   HttpTests/     .http request files
   Program.cs     App setup and wiring
 tests/
-  DalcoBackend.Tests/  xUnit integration tests (in-memory API, temporary SQLite database)
+  DalcoBackend.Tests/  xUnit integration tests (in-memory API, temporary PostgreSQL databases)
 ```
 
 ## TODO
@@ -119,7 +126,7 @@ tests/
     - Connect with database
     - Configure Task 
 - [x] Setup Email API
-- [ ] Switch to PostgreSQL
+- [x] Switch to PostgreSQL
 - [ ] Docker / docker-compose for API + database
 - [ ] GitHub Actions: build and test on every push
 - [x] Automated test project (`dotnet test`)

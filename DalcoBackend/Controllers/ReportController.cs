@@ -40,7 +40,8 @@ public class ReportController(AppDbContext db) : ControllerBase
         await using var transaction = await db.Database.BeginTransactionAsync();
         db.Reports.Add(report);
         await db.SaveChangesAsync();
-        await db.Tasks.Where(t => t.Id == task.Id && t.MissedUpdates > 0)
+        // Unconditional, so it waits for TaskDueRunner when that is handling this task.
+        await db.Tasks.Where(t => t.Id == task.Id)
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.MissedUpdates, 0));
         await transaction.CommitAsync();
 

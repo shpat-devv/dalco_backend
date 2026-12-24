@@ -95,5 +95,12 @@ public class RobustnessTests(ApiFactory factory) : ApiTestBase(factory)
         Assert.Equal([s.Worker1.Id], (await Api.Get($"/api/task/{s.TaskId}", s.Owner.AccessToken)).Ints("acceptedWorkerIds"));
     }
 
+    [Fact]
+    public async Task Text_the_database_cannot_store_is_a_400()
+    {
+        var owner = await Api.NewUser();
+        (await Api.Post("/api/project", Api.ProjectBody(name: "a\0b"), owner.AccessToken)).Expect(HttpStatusCode.BadRequest);
+    }
+
     private static void AssertUtc(JsonElement time) => Assert.EndsWith("Z", time.GetString());
 }

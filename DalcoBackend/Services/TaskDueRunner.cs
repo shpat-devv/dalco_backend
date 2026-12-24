@@ -73,20 +73,22 @@ public class TaskDueRunner(
         // One transaction: the due time moves on if and only if the workers were notified.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        var reporters = await db.Reports
-            .Where(r => r.TaskId == task.Id && r.CreatedAt >= periodStart)
-            .Select(r => r.UserId).Distinct().ToListAsync(cancellationToken);
-        var missedUpdates = reporters.Count > 0 ? 0 : task.MissedUpdates + 1;
-
         // Conditional update: skips tasks deleted, completed or rescheduled since the query, and lets only
         // one API instance handle each due time.
         var claimed = await db.Tasks
             .Where(t => t.Id == task.Id && t.NextUpdateDueAt == dueAt)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(t => t.NextUpdateDueAt, nextDueAt)
-                .SetProperty(t => t.MissedUpdates, missedUpdates), cancellationToken);
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.NextUpdateDueAt, nextDueAt), cancellationToken);
         if (claimed == 0)
             return;
+
+        // Read after the claim, which locks the task row: ReportController updates that row too, so a report
+        // filed right now is either seen here or resets MissedUpdates afterwards.
+        var reporters = await db.Reports
+            .Where(r => r.TaskId == task.Id && r.CreatedAt >= periodStart)
+            .Select(r => r.UserId).Distinct().ToListAsync(cancellationToken);
+        var missedUpdates = reporters.Count > 0 ? 0 : task.MissedUpdates + 1;
+        await db.Tasks.Where(t => t.Id == task.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.MissedUpdates, missedUpdates), cancellationToken);
 
         var workers = await (
             from tu in db.TaskUsers

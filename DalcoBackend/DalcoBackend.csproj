@@ -17,11 +17,12 @@
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
         <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+        <!-- Npgsql asks for an older patch version, which conflicts with the EF Core version above. -->
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
         <PackageReference Include="Resend" Version="0.33.0" />
         <PackageReference Include="Scalar.AspNetCore" Version="3.4.2" />
-        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     </ItemGroup>
 
 </Project>

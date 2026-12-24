@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace DalcoBackend.Services;
 
@@ -12,16 +12,18 @@ namespace DalcoBackend.Services;
 /// </summary>
 public class DbConflictFilter(ProblemDetailsFactory problems) : IExceptionFilter
 {
-    private const int SqliteConstraint = 19; // Unique or foreign key violation.
-
     public void OnException(ExceptionContext context)
     {
         // No entity has a concurrency token, so DbUpdateConcurrencyException means the row is gone.
         (int Status, string Detail)? error = context.Exception switch
         {
             DbUpdateConcurrencyException => (StatusCodes.Status404NotFound, "It no longer exists."),
-            DbUpdateException { InnerException: SqliteException { SqliteErrorCode: SqliteConstraint } } =>
-                (StatusCodes.Status409Conflict, "The data was changed by another request. Reload and try again."),
+            DbUpdateException { InnerException: PostgresException e } => FromPostgres(e),
+            PostgresException e => FromPostgres(e), // From ExecuteUpdate, ExecuteDelete and queries.
+            // EF Core wraps errors that a retry might solve, such as a deadlock.
+            InvalidOperationException { InnerException: PostgresException e } => FromPostgres(e),
+            InvalidOperationException { InnerException: DbUpdateException { InnerException: PostgresException e } } =>
+                FromPostgres(e),
             _ => null
         };
         if (error is not var (status, detail))
@@ -31,4 +33,15 @@ public class DbConflictFilter(ProblemDetailsFactory problems) : IExceptionFilter
             problems.CreateProblemDetails(context.HttpContext, status, detail: detail)) { StatusCode = status };
         context.ExceptionHandled = true;
     }
+
+    private static (int, string)? FromPostgres(PostgresException e) => e.SqlState switch
+    {
+        PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or
+            PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure =>
+            (StatusCodes.Status409Conflict, "The data was changed by another request. Reload and try again."),
+        // PostgreSQL can't store the character U+0000, which JSON allows.
+        PostgresErrorCodes.CharacterNotInRepertoire or PostgresErrorCodes.UntranslatableCharacter =>
+            (StatusCodes.Status400BadRequest, "The text contains a character that can't be stored."),
+        _ => null
+    };
 }
