@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="DalcoBackend/DalcoBackend.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/DalcoBackend.Tests/DalcoBackend.Tests.csproj" />
+  </Folder>
+</Solution>

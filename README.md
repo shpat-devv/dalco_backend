@@ -8,18 +8,18 @@ Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF
 
 Requirements: .NET 10 SDK and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
 
-1. **Set the JWT signing key** in `DalcoDemo/.env` (template: `.env.example`; at least 64 bytes):
+1. **Set the JWT signing key** in `DalcoBackend/.env` (template: `.env.example`; at least 64 bytes):
    ```bash
-   echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoDemo/.env
+   echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoBackend/.env
    ```
    A real `Jwt__Key` environment variable overrides the file. To send emails, add your [Resend](https://resend.com) key as `RESEND_API_KEY` (see [Email](#email)).
-2. **Create the database** (`DalcoDemo/dalco.db`):
+2. **Create the database** (`DalcoBackend/dalco.db`):
    ```bash
-   dotnet ef database update --project DalcoDemo/DalcoDemo.csproj
+   dotnet ef database update --project DalcoBackend/DalcoBackend.csproj
    ```
 3. **Run the API** on http://localhost:5148:
    ```bash
-   dotnet run --project DalcoDemo/DalcoDemo.csproj --launch-profile http
+   dotnet run --project DalcoBackend/DalcoBackend.csproj --launch-profile http
    ```
 
 In Development, the OpenAPI document is at `/openapi/v1.json` and the Scalar UI at `/scalar`.
@@ -70,24 +70,24 @@ Environment variables work too, e.g. `Email__From`. Emails to reserved test doma
 ### Automated tests
 
 ```bash
-dotnet test --solution DalcoDemo.slnx
+dotnet test --solution DalcoBackend.slnx
 ```
 
-`tests/DalcoDemo.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs no running API and no `.env`: each test class gets its own temporary SQLite database and a random JWT key, and `dalco.db` is never touched. The tests also run from Rider's test explorer.
+`tests/DalcoBackend.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs no running API and no `.env`: each test class gets its own temporary SQLite database and a random JWT key, and `dalco.db` is never touched. The tests also run from Rider's test explorer.
 
 ### Manual requests
 
 With the API running on `:5148`, open these files in Rider / the JetBrains HTTP Client and use **Run All Requests in File**:
 
-- `DalcoDemo/HttpTests/Test.http`: full owner / supervisor / worker scenario
-- `DalcoDemo/HttpTests/DalcoDemo.http`: user and project edge cases
+- `DalcoBackend/HttpTests/Test.http`: full owner / supervisor / worker scenario
+- `DalcoBackend/HttpTests/DalcoBackend.http`: user and project edge cases
 
 Each run uses fresh usernames, checks every response status (see the Tests tab) and deletes what it created. Run them in order: later requests use ids and tokens captured from earlier ones. In Development the auth rate limit is raised to 100 per minute so the files can run back to back.
 
 ## Project layout
 
 ```
-DalcoDemo/
+DalcoBackend/
   Controllers/   User, Project, Task, Report endpoints
   Data/          AppDbContext and access (visibility) queries
   Dtos/          Request/response records and validation
@@ -97,7 +97,7 @@ DalcoDemo/
   HttpTests/     .http request files
   Program.cs     App setup and wiring
 tests/
-  DalcoDemo.Tests/  xUnit integration tests (in-memory API, temporary SQLite database)
+  DalcoBackend.Tests/  xUnit integration tests (in-memory API, temporary SQLite database)
 ```
 
 ## TODO
