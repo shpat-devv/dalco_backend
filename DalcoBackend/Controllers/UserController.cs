@@ -34,7 +34,7 @@ public class UserController(
         var email = Normalize(request.Email);
 
         if (await db.Users.AnyAsync(u => u.Username == username || u.Email == email))
-            return Conflict("Username or email is already in use.");
+            return Problem("Username or email is already in use.", statusCode: StatusCodes.Status409Conflict);
 
         var user = new User
         {
@@ -57,7 +57,7 @@ public class UserController(
         {
             // Lost a race with a concurrent registration; the unique index caught it.
             if (await db.Users.AnyAsync(u => u.Username == username || u.Email == email))
-                return Conflict("Username or email is already in use.");
+                return Problem("Username or email is already in use.", statusCode: StatusCodes.Status409Conflict);
             throw;
         }
 
@@ -103,12 +103,12 @@ public class UserController(
 
         var result = passwordHasher.VerifyHashedPassword(user!, user?.HashedPass ?? DummyHash, request.Password);
         if (user is null || result == PasswordVerificationResult.Failed)
-            return Unauthorized(InvalidCredentials);
+            return Problem(InvalidCredentials, statusCode: StatusCodes.Status401Unauthorized);
 
         // Only after the password check, so this doesn't tell strangers that the account exists.
         if (emailOptions.Value.RequireVerified && user.EmailVerifiedAt is null)
-            return StatusCode(StatusCodes.Status403Forbidden,
-                "Email address is not verified. Open the link we emailed you, or request a new one.");
+            return Problem("Email address is not verified. Open the link we emailed you, or request a new one.",
+                statusCode: StatusCodes.Status403Forbidden);
 
         if (result == PasswordVerificationResult.SuccessRehashNeeded)
         {
@@ -126,7 +126,7 @@ public class UserController(
     {
         var token = await authService.RefreshAsync(request.RefreshToken);
         if (token is null)
-            return Unauthorized("Invalid or expired refresh token.");
+            return Problem("Invalid or expired refresh token.", statusCode: StatusCodes.Status401Unauthorized);
 
         return Ok(token);
     }

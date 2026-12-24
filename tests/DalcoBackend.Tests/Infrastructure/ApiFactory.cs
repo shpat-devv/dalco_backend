@@ -33,6 +33,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Receives all emails; nothing is ever sent for real.</summary>
     public FakeEmailSender Emails { get; } = new();
 
+    /// <summary>Stands in for Claude; the real API is never called.</summary>
+    public FakeProjectAi Ai { get; } = new();
+
+    /// <summary>AI requests per user per hour.</summary>
+    protected virtual int AiPermitPerHour => 100_000;
+
     public Api Api => new(CreateClient());
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -47,7 +53,12 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RESEND_API_KEY", "re_test");
         builder.UseSetting("Email:PublicBaseUrl", "http://localhost");
         builder.UseSetting("Email:RequireVerified", RequireVerifiedEmail.ToString());
-        builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IEmailSender>(Emails);
+            services.AddSingleton<IProjectAi>(Ai);
+        });
+        builder.UseSetting("RateLimiting:AiPermitPerHour", AiPermitPerHour.ToString());
         // Keep test output readable: only warnings and errors (e.g. unhandled exceptions behind a 500).
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Warning");

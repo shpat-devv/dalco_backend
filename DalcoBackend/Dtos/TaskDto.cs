@@ -14,11 +14,20 @@ public class TaskCreateDto : IValidatableObject
     [Range(1, int.MaxValue)] public required int ProjectId { get; set; }
     [Range(1, int.MaxValue)] public required int SupervisorId { get; set; }
     [Required] [MinLength(1)] [MaxLength(100)] public required int[] WorkerIds { get; set; }
+    /// <summary>Optional: at most 10 skills of at most 50 characters.</summary>
+    [MaxLength(MaxSkills)] public string[]? RequiredSkills { get; set; }
+
+    public const int MaxSkills = 10;
+    public const int MaxSkillLength = 50;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (WorkerIds.Any(id => id <= 0) || WorkerIds.Distinct().Count() != WorkerIds.Length)
             yield return new ValidationResult("Worker ids must be positive and unique.", [nameof(WorkerIds)]);
+
+        if (RequiredSkills?.Any(s => string.IsNullOrWhiteSpace(s) || s.Length > MaxSkillLength) == true)
+            yield return new ValidationResult(
+                $"Skills must be 1 to {MaxSkillLength} characters.", [nameof(RequiredSkills)]);
 
         foreach (var error in TaskProgressDto.CheckConsistency(Progress, Completed))
             yield return error;
@@ -50,31 +59,31 @@ public class TaskProgressDto : IValidatableObject
 public abstract record TaskResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
     int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
-    IReadOnlyList<int> WorkerIds);
+    int MissedUpdates, IReadOnlyList<string> RequiredSkills, IReadOnlyList<int> WorkerIds);
 
 /// <summary>For the project owner: which assigned workers have accepted the task.</summary>
 public record TaskOwnerResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
     int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
-    IReadOnlyList<int> WorkerIds, IReadOnlyList<int> AcceptedWorkerIds)
+    int MissedUpdates, IReadOnlyList<string> RequiredSkills, IReadOnlyList<int> WorkerIds, IReadOnlyList<int> AcceptedWorkerIds)
     : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
-        Completed, ProjectId, SupervisorId, NextUpdateDueAt, WorkerIds)
+        Completed, ProjectId, SupervisorId, NextUpdateDueAt, MissedUpdates, RequiredSkills, WorkerIds)
 {
     public static TaskOwnerResponse From(
         ProjectTask t, IReadOnlyList<int> workerIds, IReadOnlyList<int> acceptedWorkerIds) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, workerIds, acceptedWorkerIds);
+            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, t.MissedUpdates, t.RequiredSkills, workerIds, acceptedWorkerIds);
 }
 
 /// <summary>For a supervisor or worker: whether the caller has accepted the task.</summary>
 public record TaskUserResponse(
     int Id, string Name, string Goal, int UpdateFrequency, DateTime UpdatedAt,
     int Progress, bool Completed, int ProjectId, int? SupervisorId, DateTime? NextUpdateDueAt,
-    IReadOnlyList<int> WorkerIds, bool Accepted)
+    int MissedUpdates, IReadOnlyList<string> RequiredSkills, IReadOnlyList<int> WorkerIds, bool Accepted)
     : TaskResponse(Id, Name, Goal, UpdateFrequency, UpdatedAt, Progress,
-        Completed, ProjectId, SupervisorId, NextUpdateDueAt, WorkerIds)
+        Completed, ProjectId, SupervisorId, NextUpdateDueAt, MissedUpdates, RequiredSkills, WorkerIds)
 {
     public static TaskUserResponse From(ProjectTask t, IReadOnlyList<int> workerIds, bool accepted) =>
         new(t.Id, t.Name, t.Goal, t.UpdateFrequency, t.UpdatedAt, t.Progress,
-            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, workerIds, accepted);
+            t.Completed, t.ProjectId, t.SupervisorId, t.NextUpdateDueAt, t.MissedUpdates, t.RequiredSkills, workerIds, accepted);
 }

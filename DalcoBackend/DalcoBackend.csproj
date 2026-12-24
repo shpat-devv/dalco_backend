@@ -7,6 +7,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Anthropic" Version="13.25.0" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
         <!-- Pinned above the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens pulls in transitively. -->

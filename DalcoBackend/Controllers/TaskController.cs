@@ -32,6 +32,7 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
             Completed = request.Completed,
             ProjectId = request.ProjectId,
             SupervisorId = request.SupervisorId,
+            RequiredSkills = Skills(request),
         };
         task.Reschedule(restart: true);
 
@@ -54,7 +55,9 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
         return CreatedAtAction(nameof(Get), new { id = task.Id }, await ToResponse(task));
     }
 
-    [HttpGet("{taskId}/accept")]
+    // POST is the one to use. GET changes data too and only remains for existing clients.
+    [HttpPost("{taskId:int}/accept")]
+    [HttpGet("{taskId:int}/accept")]
     public async Task<IActionResult> AcceptTask(int taskId)
     {
         var taskUser = await db.TaskUsers.FirstOrDefaultAsync(tu => tu.TaskId == taskId && tu.UserId == User.GetUserId());
@@ -119,6 +122,7 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
         task.Completed = request.Completed;
         task.ProjectId = request.ProjectId;
         task.SupervisorId = request.SupervisorId;
+        task.RequiredSkills = Skills(request);
         task.Reschedule(restart: frequencyChanged);
 
         // Sync assignments: drop workers no longer listed, add new ones. (TaskId, UserId) is unique.
@@ -146,10 +150,7 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
         if (task is null)
             return error!;
 
-        task.Progress = request.Progress;
-        task.Completed = request.Completed;
-        task.Reschedule(restart: false);
-        task.UpdatedAt = DateTime.UtcNow;
+        task.SetProgress(request.Progress, request.Completed);
         await db.SaveChangesAsync();
 
         return Ok(await ToResponse(task));
@@ -180,6 +181,9 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
         return allowed ? (task, null) : (null, Forbid());
     }
 
+    private static List<string> Skills(TaskCreateDto request) =>
+        (request.RequiredSkills ?? []).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     // The target project must be the caller's own, and every referenced user must exist.
     private async Task<ActionResult?> ValidateReferences(TaskCreateDto request)
     {
@@ -187,14 +191,14 @@ public class TaskController(AppDbContext db, EmailOutbox outbox, EmailOutboxRunn
         var project = await db.ProjectsVisibleTo(userId).AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == request.ProjectId);
         if (project is null)
-            return BadRequest("Project not found.");
+            return Problem("Project not found.", statusCode: StatusCodes.Status400BadRequest);
         if (project.UserId != userId)
             return Forbid();
 
         var referencedUserIds = request.WorkerIds.Append(request.SupervisorId).Distinct().ToArray();
         var existingUsers = await db.Users.CountAsync(u => referencedUserIds.Contains(u.Id));
         if (existingUsers != referencedUserIds.Length)
-            return BadRequest("Supervisor or worker user not found.");
+            return Problem("Supervisor or worker user not found.", statusCode: StatusCodes.Status400BadRequest);
 
         return null;
     }

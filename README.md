@@ -31,9 +31,11 @@ All endpoints except register, login, refresh, logout, resend-verification and t
 | Area | Endpoints |
 |------|-----------|
 | Users | `POST api/user/register`, `login`, `refresh`, `logout`, `logout-all`, `resend-verification` · `GET api/user` · `DELETE api/user` |
-| Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` |
-| Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `GET api/task/{id}/accept` |
+| Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` · `GET api/project/{id}/progress` · `POST api/project/{id}/task-suggestions` (AI) |
+| Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `POST api/task/{id}/accept` |
+| Task analysis (AI) | `POST/GET api/task/{id}/analysis` · `GET api/task/{id}/analysis/{analysisId}` · `PATCH api/task/{id}/analysis/{analysisId}/review` |
 | Reports | `POST/GET api/report` · `GET/DELETE api/report/{id}` |
+| Notifications | `GET api/notification` (`?unreadOnly=`) · `PATCH api/notification/{id}/read` |
 
 List endpoints are paged with `?page=&pageSize=` (max 100).
 
@@ -54,7 +56,8 @@ Emails are sent through [Resend](https://resend.com):
 
 - **Verification** on registration. Login returns `403` until the link is confirmed; `POST api/user/resend-verification` sends a new one.
 - **Invitation** to every worker when a task is created, or when they are added later, with a link to accept the task without logging in.
-- **Reminder** to every worker when a task reaches its deadline (each `updateFrequency` days while it isn't completed).
+- **Reminder** each `updateFrequency` days, while the task isn't completed, to every worker who hasn't reported in that period.
+- **No update** to the supervisor when nobody reported in a period, and from the second one in a row also to the project owner.
 
 | Setting | Meaning |
 |---------|---------|
@@ -64,6 +67,15 @@ Emails are sent through [Resend](https://resend.com):
 | `Email:RequireVerified` | Block login until the email is verified. `false` in Development, so the `.http` files can log in right away. |
 
 Environment variables work too, e.g. `Email__From`. Emails to reserved test domains such as `example.test` are never sent.
+
+## AI
+
+Claude can help in projects where the owner sets `aiEnabled` (off by default). Project, task and report text is then sent to Anthropic, without the names or emails of users.
+
+- **Task suggestions** (owner): drafts with goals and needed skills. Nothing is saved; edit them and create the ones you want with `POST api/task`.
+- **Task analysis** (supervisor and owner, not workers): reads all reports of a task and gives a status, suggested progress, blockers, next steps and how the work fits the project's goal. The task's progress only changes when the supervisor or owner reviews the analysis.
+
+On your own machine, sign in with `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)); on a server, set `ANTHROPIC_API_KEY`. The model is `Ai:Model`; each user gets `RateLimiting:AiPermitPerHour` requests an hour (default 10). Without credentials the AI endpoints return 503 and everything else works.
 
 ## Testing
 

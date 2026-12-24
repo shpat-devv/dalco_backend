@@ -18,6 +18,10 @@ public class ProjectTask
     public int? SupervisorId { get; set; }
     // When the workers are next told that time is up (UTC, TaskDueRunner). Null while completed.
     public DateTime? NextUpdateDueAt { get; private set; }
+    // Update periods in a row that ended without any report (TaskDueRunner). A new report resets it.
+    public int MissedUpdates { get; private set; }
+    // Skills the work needs, e.g. "electrical safety". Stored as a JSON array.
+    public List<string> RequiredSkills { get; set; } = [];
 
     /// <summary>
     /// Call after setting UpdateFrequency or Completed. A new, reopened or re-timed task is due a full
@@ -25,9 +29,19 @@ public class ProjectTask
     /// </summary>
     public void Reschedule(bool restart)
     {
-        if (Completed)
-            NextUpdateDueAt = null;
-        else if (restart || NextUpdateDueAt is null)
-            NextUpdateDueAt = DateTime.UtcNow.AddDays(UpdateFrequency);
+        if (!Completed && !restart && NextUpdateDueAt is not null)
+            return;
+
+        NextUpdateDueAt = Completed ? null : DateTime.UtcNow.AddDays(UpdateFrequency);
+        MissedUpdates = 0;
+    }
+
+    /// <summary>The supervisor's or owner's word on how far the task is. AI never calls this.</summary>
+    public void SetProgress(int progress, bool completed)
+    {
+        Progress = progress;
+        Completed = completed;
+        UpdatedAt = DateTime.UtcNow;
+        Reschedule(restart: false);
     }
 }
