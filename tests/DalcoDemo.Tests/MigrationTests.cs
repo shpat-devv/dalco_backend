@@ -46,6 +46,11 @@ public sealed class MigrationTests : IAsyncLifetime
         Assert.Equal(1, await Scalar<int>("SELECT SupervisorId AS Value FROM Tasks WHERE Id = 1"));
         Assert.Equal(1, await Scalar<int>("SELECT SupervisorVisible AS Value FROM Projects WHERE Id = 1"));
         Assert.Equal(0, await Scalar<int>("SELECT WorkerVisible AS Value FROM Projects WHERE Id = 1"));
+        // Tasks that predate notifications get a due time, one period (here a day) after the migration.
+        var due = await _db.Tasks.Where(t => t.Id == 1).Select(t => t.NextUpdateDueAt).SingleAsync();
+        Assert.InRange(due!.Value, DateTime.UtcNow.AddHours(23), DateTime.UtcNow.AddHours(25));
+        // Accounts that predate email verification can still log in.
+        Assert.NotNull(await _db.Users.Where(u => u.Id == 1).Select(u => u.EmailVerifiedAt).SingleAsync());
         Assert.Equal("legacy", await Scalar<string>("SELECT Username AS Value FROM Users WHERE Id = 1"));
         Assert.Equal("legacy@example.test", await Scalar<string>("SELECT Email AS Value FROM Users WHERE Id = 1"));
     }

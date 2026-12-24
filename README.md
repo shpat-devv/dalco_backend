@@ -12,7 +12,7 @@ Requirements: .NET 10 SDK and the EF Core CLI (`dotnet tool install --global dot
    ```bash
    echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoDemo/.env
    ```
-   A real `Jwt__Key` environment variable overrides the file.
+   A real `Jwt__Key` environment variable overrides the file. To send emails, add your [Resend](https://resend.com) key as `RESEND_API_KEY` (see [Email](#email)).
 2. **Create the database** (`DalcoDemo/dalco.db`):
    ```bash
    dotnet ef database update --project DalcoDemo/DalcoDemo.csproj
@@ -26,11 +26,11 @@ In Development, the OpenAPI document is at `/openapi/v1.json` and the Scalar UI 
 
 ## API overview
 
-All endpoints except register, login, refresh and logout need a `Bearer` access token.
+All endpoints except register, login, refresh, logout, resend-verification and the email link pages (`/link/...`) need a `Bearer` access token.
 
 | Area | Endpoints |
 |------|-----------|
-| Users | `POST api/user/register`, `login`, `refresh`, `logout`, `logout-all` · `GET api/user` · `DELETE api/user` |
+| Users | `POST api/user/register`, `login`, `refresh`, `logout`, `logout-all`, `resend-verification` · `GET api/user` · `DELETE api/user` |
 | Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` |
 | Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `GET api/task/{id}/accept` |
 | Reports | `POST/GET api/report` · `GET/DELETE api/report/{id}` |
@@ -47,6 +47,23 @@ List endpoints are paged with `?page=&pageSize=` (max 100).
 Anything you can't see returns `404`; things you can see but aren't allowed to change return `403`.
 
 **Auth:** access tokens are short-lived JWTs (15 min by default); refresh tokens last 7 days and rotate on every use. Login, register and refresh are rate limited per IP. Settings live under `Jwt` and `RateLimiting` in `appsettings.json`.
+
+## Email
+
+Emails are sent through [Resend](https://resend.com):
+
+- **Verification** on registration. Login returns `403` until the link is confirmed; `POST api/user/resend-verification` sends a new one.
+- **Invitation** to every worker when a task is created, or when they are added later, with a link to accept the task without logging in.
+- **Reminder** to every worker when a task reaches its deadline (each `updateFrequency` days while it isn't completed).
+
+| Setting | Meaning |
+|---------|---------|
+| `RESEND_API_KEY` (`.env`) | API key. Required outside Development; without it, Development writes emails to the log. |
+| `Email:From` | Sender, set in `appsettings.json`. Its domain must be verified in Resend. |
+| `Email:PublicBaseUrl` | Address of this API as users reach it, used in links. Required; `http://localhost:5148` in Development. |
+| `Email:RequireVerified` | Block login until the email is verified. `false` in Development, so the `.http` files can log in right away. |
+
+Environment variables work too, e.g. `Email__From`. Emails to reserved test domains such as `example.test` are never sent.
 
 ## Testing
 
@@ -89,7 +106,7 @@ tests/
     - Configure Timed Intervals
     - Connect with database
     - Configure Task 
-- [ ] Setup Email API
+- [x] Setup Email API
 - [ ] Switch to PostgreSQL
 - [ ] Docker / docker-compose for API + database
 - [ ] GitHub Actions: build and test on every push

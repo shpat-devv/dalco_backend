@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using DalcoDemo.Data;
+using DalcoDemo.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +24,15 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Login/register/refresh attempts per minute. High by default so tests are never throttled.</summary>
     protected virtual int AuthPermitPerMinute => 100_000;
 
+    /// <summary>How often due tasks are checked. By default never during a test run; call TaskDueRunner.RunDueAsync.</summary>
+    protected virtual int TaskPollSeconds => 86_400;
+
+    /// <summary>Off by default, so test users can log in right after registering.</summary>
+    protected virtual bool RequireVerifiedEmail => false;
+
+    /// <summary>Receives all emails; nothing is ever sent for real.</summary>
+    public FakeEmailSender Emails { get; } = new();
+
     public Api Api => new(CreateClient());
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -32,6 +43,11 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:DalcoDemoContext", $"Data Source={_dbPath}");
         builder.UseSetting("Jwt:Key", JwtKey);
         builder.UseSetting("RateLimiting:AuthPermitPerMinute", AuthPermitPerMinute.ToString());
+        builder.UseSetting("TaskNotifications:PollSeconds", TaskPollSeconds.ToString());
+        builder.UseSetting("RESEND_API_KEY", "re_test");
+        builder.UseSetting("Email:PublicBaseUrl", "http://localhost");
+        builder.UseSetting("Email:RequireVerified", RequireVerifiedEmail.ToString());
+        builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
         // Keep test output readable: only warnings and errors (e.g. unhandled exceptions behind a 500).
         builder.UseSetting("Logging:LogLevel:Default", "Warning");
         builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Warning");
