@@ -8,5 +8,6 @@ public class PageQuery
     [Range(1, int.MaxValue)] public int Page { get; set; } = 1;
     [Range(1, 100)] public int PageSize { get; set; } = 50;
 
-    public int Skip => (Page - 1) * PageSize;
+    // Capped: the product can exceed int, and a wrapped negative offset would return the first page again.
+    public int Skip => (int)Math.Min((Page - 1L) * PageSize, int.MaxValue);
 }

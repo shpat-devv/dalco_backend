@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Anthropic;
 using System.Threading.RateLimiting;
 using DalcoBackend.Data;
 using DalcoBackend.Models;
@@ -16,10 +17,18 @@ DotEnv.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpLogging(o => {});
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<DbConflictFilter>();
+    options.Filters.Add<AiExceptionFilter>();
+});
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DalcoBackendContext")));
+var connectionString = builder.Configuration.GetConnectionString("DalcoBackendContext");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException(
+        "ConnectionStrings__DalcoBackendContext is missing. Set the PostgreSQL connection string in the " +
+        "environment or in DalcoBackend/.env (see .env.example).");
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
 
 //Gets key from config
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
@@ -130,9 +139,18 @@ builder.Services.AddScoped<EmailOutbox>();
 builder.Services.AddSingleton<EmailOutboxRunner>();
 builder.Services.AddHostedService(services => services.GetRequiredService<EmailOutboxRunner>());
 
+// AI: the client finds ANTHROPIC_API_KEY or the `ant auth login` sign-in by itself, on first use.
+builder.Services.AddOptions<AiOptions>()
+    .Bind(builder.Configuration.GetSection(AiOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(_ => new AnthropicClient { MaxRetries = 1 });
+builder.Services.AddSingleton<IProjectAi, ClaudeProjectAi>();
+
 // Login/register/refresh: a fixed number of attempts per client IP per minute, then 429.
 // Behind a reverse proxy / load balancer, configure ForwardedHeaders so the real client IP is used.
 var authPermitLimit = builder.Configuration.GetValue("RateLimiting:AuthPermitPerMinute", 10);
+var aiPermitLimit = builder.Configuration.GetValue("RateLimiting:AiPermitPerHour", 10);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -143,6 +161,14 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = authPermitLimit,
                 Window = TimeSpan.FromMinutes(1)
+            }));
+    options.AddPolicy(RateLimits.Ai, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.GetUserId(),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = aiPermitLimit,
+                Window = TimeSpan.FromHours(1)
             }));
 });
 
@@ -168,8 +194,8 @@ else
 }
 
 app.UseStatusCodePages();
-app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // After authorization: the AI limit is per user.
 app.MapControllers();
 app.Run();

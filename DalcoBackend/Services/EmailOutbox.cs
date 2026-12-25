@@ -63,6 +63,19 @@ public class EmailOutbox(AppDbContext db, EmailLinks links)
             "Please file a report on your progress."
         ]);
 
+    /// <summary>To the supervisor, and later the owner: an update period ended without any report.</summary>
+    public void AddMissedUpdate(ProjectTask task, int missedUpdates, string username, string email) => Add(
+        email,
+        $"No update: \"{task.Name}\"",
+        $"Hi {username},",
+        [
+            missedUpdates == 1
+                ? $"Nobody has reported on the task \"{task.Name}\" in the last {Days(task.UpdateFrequency)}."
+                : $"Nobody has reported on the task \"{task.Name}\" for {missedUpdates} update periods in a row.",
+            $"It is {task.Progress}% complete. Goal: {task.Goal}",
+            "Please check with the workers whether something is blocking them."
+        ]);
+
     private static string Days(int days) => days == 1 ? "day" : $"{days} days";
 
     private void Add(

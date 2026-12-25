@@ -5,7 +5,7 @@
 namespace DalcoBackend.Migrations
 {
     /// <inheritdoc />
-    public partial class mass_update : Migration
+    public partial class mail_ai : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

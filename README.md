@@ -2,19 +2,25 @@
 
 A small project-management demo: owners create projects, split them into tasks, assign a supervisor and workers, and workers file reports on their tasks.
 
-Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF Core on **SQLite** and JWT authentication. The frontend and deployment are planned (see [Roadmap](#roadmap)).
+Right now only the backend exists: an **ASP.NET Core (.NET 10) Web API** with EF Core on **PostgreSQL** and JWT authentication. The frontend and deployment are planned (see [Roadmap](#roadmap)).
 
 ## Getting started
 
-Requirements: .NET 10 SDK and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
+Requirements: .NET 10 SDK, PostgreSQL and the EF Core CLI (`dotnet tool install --global dotnet-ef`).
 
 1. **Set the JWT signing key** in `DalcoBackend/.env` (template: `.env.example`; at least 64 bytes):
    ```bash
    echo "Jwt__Key=$(openssl rand -base64 64 | tr -d '\n')" > DalcoBackend/.env
    ```
    A real `Jwt__Key` environment variable overrides the file. To send emails, add your [Resend](https://resend.com) key as `RESEND_API_KEY` (see [Email](#email)).
-2. **Create the database** (`DalcoBackend/dalco.db`):
+2. **Create the database.** Make a user and a database (the user may create databases, which the tests need):
    ```bash
+   sudo -u postgres createuser --createdb --pwprompt dalco
+   sudo -u postgres createdb --owner=dalco dalco
+   ```
+   Add the connection string to `DalcoBackend/.env`, then create the tables:
+   ```bash
+   echo 'ConnectionStrings__DalcoBackendContext=Host=localhost;Database=dalco;Username=dalco;Password=<password>' >> DalcoBackend/.env
    dotnet ef database update --project DalcoBackend/DalcoBackend.csproj
    ```
 3. **Run the API** on http://localhost:5148:
@@ -31,9 +37,11 @@ All endpoints except register, login, refresh, logout, resend-verification and t
 | Area | Endpoints |
 |------|-----------|
 | Users | `POST api/user/register`, `login`, `refresh`, `logout`, `logout-all`, `resend-verification` · `GET api/user` · `DELETE api/user` |
-| Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` |
-| Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `GET api/task/{id}/accept` |
+| Projects | `POST/GET api/project` · `GET/PUT/DELETE api/project/{id}` · `GET api/project/{id}/progress` · `POST api/project/{id}/task-suggestions` (AI) |
+| Tasks | `POST/GET api/task` (`?projectId=`) · `GET/PUT/DELETE api/task/{id}` · `PATCH api/task/{id}/progress` · `POST api/task/{id}/accept` |
+| Task analysis (AI) | `POST/GET api/task/{id}/analysis` · `GET api/task/{id}/analysis/{analysisId}` · `PATCH api/task/{id}/analysis/{analysisId}/review` |
 | Reports | `POST/GET api/report` · `GET/DELETE api/report/{id}` |
+| Notifications | `GET api/notification` (`?unreadOnly=`) · `PATCH api/notification/{id}/read` |
 
 List endpoints are paged with `?page=&pageSize=` (max 100).
 
@@ -54,7 +62,8 @@ Emails are sent through [Resend](https://resend.com):
 
 - **Verification** on registration. Login returns `403` until the link is confirmed; `POST api/user/resend-verification` sends a new one.
 - **Invitation** to every worker when a task is created, or when they are added later, with a link to accept the task without logging in.
-- **Reminder** to every worker when a task reaches its deadline (each `updateFrequency` days while it isn't completed).
+- **Reminder** each `updateFrequency` days, while the task isn't completed, to every worker who hasn't reported in that period.
+- **No update** to the supervisor when nobody reported in a period, and from the second one in a row also to the project owner.
 
 | Setting | Meaning |
 |---------|---------|
@@ -65,15 +74,25 @@ Emails are sent through [Resend](https://resend.com):
 
 Environment variables work too, e.g. `Email__From`. Emails to reserved test domains such as `example.test` are never sent.
 
+## AI
+
+Claude can help in projects where the owner sets `aiEnabled` (off by default). Project, task and report text is then sent to Anthropic, without the names or emails of users.
+
+- **Task suggestions** (owner): drafts with goals and needed skills. Nothing is saved; edit them and create the ones you want with `POST api/task`.
+- **Task analysis** (supervisor and owner, not workers): reads all reports of a task and gives a status, suggested progress, blockers, next steps and how the work fits the project's goal. The task's progress only changes when the supervisor or owner reviews the analysis.
+
+On your own machine, sign in with `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)); on a server, set `ANTHROPIC_API_KEY`. The model is `Ai:Model`; each user gets `RateLimiting:AiPermitPerHour` requests an hour (default 10). Without credentials the AI endpoints return 503 and everything else works.
+
 ## Testing
 
 ### Automated tests
 
 ```bash
+export DALCO_TEST_POSTGRES='Host=localhost;Username=dalco;Password=<password>'
 dotnet test --solution DalcoBackend.slnx
 ```
 
-`tests/DalcoBackend.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs no running API and no `.env`: each test class gets its own temporary SQLite database and a random JWT key, and `dalco.db` is never touched. The tests also run from Rider's test explorer.
+`tests/DalcoBackend.Tests` is an xUnit project that hosts the API in memory (`WebApplicationFactory`) and tests it over HTTP: auth and tokens, rate limiting, who can see and change projects, tasks and reports, task acceptance and progress, validation, paging, cascade deletes and migrations. It needs a PostgreSQL server but no running API and no `.env`: each test class gets its own temporary database, dropped afterwards, and a random JWT key. Your development database is never touched. The tests also run from Rider's test explorer.
 
 ### Manual requests
 
@@ -97,7 +116,7 @@ DalcoBackend/
   HttpTests/     .http request files
   Program.cs     App setup and wiring
 tests/
-  DalcoBackend.Tests/  xUnit integration tests (in-memory API, temporary SQLite database)
+  DalcoBackend.Tests/  xUnit integration tests (in-memory API, temporary PostgreSQL databases)
 ```
 
 ## TODO
@@ -107,7 +126,7 @@ tests/
     - Connect with database
     - Configure Task 
 - [x] Setup Email API
-- [ ] Switch to PostgreSQL
+- [x] Switch to PostgreSQL
 - [ ] Docker / docker-compose for API + database
 - [ ] GitHub Actions: build and test on every push
 - [x] Automated test project (`dotnet test`)

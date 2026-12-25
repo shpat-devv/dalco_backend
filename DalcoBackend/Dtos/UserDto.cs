@@ -10,9 +10,11 @@ public class UserRegisterDto
     [RegularExpression("^[A-Za-z0-9_.-]+$", ErrorMessage = "Username may only contain letters, digits, '_', '.' and '-'.")]
     public required string Username { get; set; }
 
+    // [EmailAddress] alone also accepts "Name <a@b.c>" and "a@b.c,d", which mail providers read as other recipients.
     [Required]
     [MaxLength(50)]
     [EmailAddress]
+    [RegularExpression(@"^\s*[^\s@<>()\[\],;:""\\]+@[^\s@<>()\[\],;:""\\]+\s*$", ErrorMessage = "Enter a plain email address.")]
     public required string Email { get; set; }
 
     [Required]

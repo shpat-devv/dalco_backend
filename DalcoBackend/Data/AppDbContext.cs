@@ -1,5 +1,7 @@
+using System.Text.Json;
 using DalcoBackend.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace DalcoBackend.Data;
 
@@ -13,6 +15,7 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
     public DbSet<RefreshToken> RefreshTokens { get; set; }
     public DbSet<TaskNotification> TaskNotifications { get; set; }
     public DbSet<OutboxEmail> OutboxEmails { get; set; }
+    public DbSet<TaskAnalysis> TaskAnalyses { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -20,7 +23,7 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
 
         // Relationships are declared without navigation properties so the entities
         // keep serializing as flat rows. The database enforces them and deletes
-        // dependent rows itself (EF Core turns on SQLite foreign keys per connection).
+        // dependent rows itself.
 
         modelBuilder.Entity<Project>()
             .HasOne<User>().WithMany()
@@ -60,6 +63,26 @@ public class AppDbContext (DbContextOptions<AppDbContext> options) : DbContext (
             .HasOne<TaskUser>().WithMany()
             .HasForeignKey(notification => notification.TaskUserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<TaskAnalysis>(analysis =>
+        {
+            analysis.HasOne<ProjectTask>().WithMany()
+                .HasForeignKey(a => a.TaskId)
+                .OnDelete(DeleteBehavior.Cascade);
+            analysis.HasOne<User>().WithMany()
+                .HasForeignKey(a => a.RequestedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            analysis.HasOne<User>().WithMany()
+                .HasForeignKey(a => a.ReviewedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            analysis.Property(a => a.Status).HasConversion<string>().HasMaxLength(30);
+            analysis.Property(a => a.Blockers).HasConversion(
+                blockers => JsonSerializer.Serialize(blockers, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<List<Blocker>>(json, JsonSerializerOptions.Default)!,
+                // Written once and never edited, so comparing references is enough.
+                new ValueComparer<List<Blocker>>((a, b) => ReferenceEquals(a, b), b => b.Count, b => b));
+        });
 
         modelBuilder.Entity<Report>(report =>
         {

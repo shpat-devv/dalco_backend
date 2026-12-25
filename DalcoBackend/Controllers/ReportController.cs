@@ -22,7 +22,7 @@ public class ReportController(AppDbContext db) : ControllerBase
 
         var task = await db.TasksVisibleTo(userId).AsNoTracking().FirstOrDefaultAsync(t => t.Id == request.TaskId);
         if (task is null)
-            return NotFound("Task not found.");
+            return Problem("Task not found.", statusCode: StatusCodes.Status404NotFound);
 
         if (!await db.TaskUsers.AnyAsync(tu => tu.TaskId == task.Id && tu.UserId == userId))
             return Forbid();
@@ -33,10 +33,17 @@ public class ReportController(AppDbContext db) : ControllerBase
             Difficulties = request.Difficulties,
             TaskId = task.Id,
             ProjectId = task.ProjectId,
-            UserId = userId
+            UserId = userId,
+            CreatedAt = DateTime.UtcNow
         };
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
         db.Reports.Add(report);
         await db.SaveChangesAsync();
+        // Unconditional, so it waits for TaskDueRunner when that is handling this task.
+        await db.Tasks.Where(t => t.Id == task.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.MissedUpdates, 0));
+        await transaction.CommitAsync();
 
         return CreatedAtAction(nameof(GetReport), new { id = report.Id }, ReportResponse.From(report));
     }

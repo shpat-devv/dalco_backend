@@ -122,6 +122,7 @@ Temporary Items
 ### Secrets
 .env
 .env.*
+!.env.example
 
 ### .NET
 bin/
