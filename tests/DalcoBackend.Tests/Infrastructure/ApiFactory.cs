@@ -38,6 +38,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>AI requests per user per hour.</summary>
     protected virtual int AiPermitPerHour => 100_000;
 
+    /// <summary>The website that may call the API from a browser (CORS).</summary>
+    public const string FrontendUrl = "https://frontend.example.test";
+
     public Api Api => new(CreateClient());
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -50,6 +53,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:AuthPermitPerMinute", AuthPermitPerMinute.ToString());
         builder.UseSetting("TaskNotifications:PollSeconds", TaskPollSeconds.ToString());
         builder.UseSetting("RESEND_API_KEY", "re_test");
+        builder.UseSetting("Frontend:Url", FrontendUrl + "/");
         builder.UseSetting("Email:PublicBaseUrl", "http://localhost");
         builder.UseSetting("Email:RequireVerified", RequireVerifiedEmail.ToString());
         builder.ConfigureTestServices(services =>

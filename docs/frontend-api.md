@@ -7,12 +7,12 @@ Development: API at `http://localhost:5148`, interactive docs at `/scalar`, Open
 
 These need backend work before the related screens can be finished:
 
-1. **Calls from another origin.** The API has no CORS setup, so a browser app at e.g. `http://localhost:4200` is blocked. In development, use the frontend's dev proxy (forward `/api` to `:5148`).
-2. **Finding or naming people.** The API returns only user ids, and no endpoint finds a user by name or email. Assigning a supervisor or workers, and showing who wrote a report, is not usable without it.
-3. **Changing account details or a forgotten password.** There are no endpoints.
+1. **Finding or naming people.** The API returns only user ids, and no endpoint finds a user by name or email. Assigning a supervisor or workers, and showing who wrote a report, is not usable without it.
+2. **Changing account details or a forgotten password.** There are no endpoints.
 
 ## Basics
 
+- **Calls from another origin** (CORS) are allowed only from the address in the API's `Frontend:Url` setting. In development it is empty: use the frontend's dev proxy (forward `/api` to `:5148`).
 - Send `Authorization: Bearer <accessToken>` everywhere except register, login, refresh, logout and resend-verification.
 - Bodies are JSON in camelCase. Times are UTC, ending in `Z`; convert to local time for display.
 - Lists take `?page=1&pageSize=50` (max 100) and return a plain array without a total. A page shorter than `pageSize` is the last one.

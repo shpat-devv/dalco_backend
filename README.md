@@ -70,6 +70,7 @@ Emails are sent through [Resend](https://resend.com):
 | `RESEND_API_KEY` (`.env`) | API key. Required outside Development; without it, Development writes emails to the log. |
 | `Email:From` | Sender, set in `appsettings.json`. Its domain must be verified in Resend. |
 | `Email:PublicBaseUrl` | Address of this API as users reach it, used in links. Required; `http://localhost:5148` in Development. |
+| `Frontend:Url` | Address of the website. Browsers there may call the API (CORS), and the "email confirmed" page links to its login. Empty by default: no other origin is allowed. |
 | `Email:RequireVerified` | Block login until the email is verified. `false` in Development, so the `.http` files can log in right away. |
 
 Environment variables work too, e.g. `Email__From`. Emails to reserved test domains such as `example.test` are never sent.
