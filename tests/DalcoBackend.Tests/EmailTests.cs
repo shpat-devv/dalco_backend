@@ -182,7 +182,8 @@ public class EmailVerificationTests(VerifiedEmailApiFactory factory) : IClassFix
         Assert.Contains("<button>Confirm email</button>", (await _api.Get(link)).Expect(HttpStatusCode.OK).Text);
         (await Login(username)).Expect(HttpStatusCode.Forbidden);
 
-        (await _api.Post(link, null)).Expect(HttpStatusCode.OK);
+        var confirmed = (await _api.Post(link, null)).Expect(HttpStatusCode.OK);
+        Assert.Contains($"href=\"{ApiFactory.FrontendUrl}/login\"", confirmed.Text);
         var token = (await Login(username)).Expect(HttpStatusCode.OK).Body.GetProperty("accessToken").GetString()!;
         Assert.True((await _api.Get("/api/user", token)).Expect(HttpStatusCode.OK).Body.GetProperty("emailVerified").GetBoolean());
     }

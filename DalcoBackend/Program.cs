@@ -10,7 +10,9 @@ using Scalar.AspNetCore;
 using Resend;
 
 using DalcoBackend.Services;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 DotEnv.Load();
 
@@ -172,6 +174,20 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
+// The website runs on another origin, so browsers only let it call the API when CORS allows it. Tokens are sent
+// in the Authorization header, not in cookies, so credentials are not allowed.
+builder.Services.AddOptions<FrontendOptions>()
+    .Bind(builder.Configuration.GetSection(FrontendOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>().Configure<IOptions<FrontendOptions>>((cors, frontend) =>
+    cors.AddDefaultPolicy(policy =>
+    {
+        if (frontend.Value.Origin is { } origin)
+            policy.WithOrigins(origin).AllowAnyHeader().AllowAnyMethod().SetPreflightMaxAge(TimeSpan.FromHours(1));
+    }));
+
 // Errors (including unhandled exceptions outside Development) are returned as RFC 7807 problem
 // details without stack traces or exception messages.
 builder.Services.AddProblemDetails();
@@ -194,6 +210,7 @@ else
 }
 
 app.UseStatusCodePages();
+app.UseCors(); // Before authentication and rate limiting, so the website can read 401 and 429 responses.
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter(); // After authorization: the AI limit is per user.

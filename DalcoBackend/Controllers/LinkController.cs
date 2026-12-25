@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using DalcoBackend.Data;
 using DalcoBackend.Services;
 
@@ -11,7 +12,7 @@ namespace DalcoBackend.Controllers;
 [ApiController]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Route("link")]
-public class LinkController(AppDbContext db, EmailLinks links) : ControllerBase
+public class LinkController(AppDbContext db, EmailLinks links, IOptions<FrontendOptions> frontend) : ControllerBase
 {
     [HttpGet("verify-email")]
     public async Task<ContentResult> VerifyEmail([FromQuery] string? token)
@@ -69,14 +70,14 @@ public class LinkController(AppDbContext db, EmailLinks links) : ControllerBase
         return TaskAccepted();
     }
 
-    private ContentResult EmailConfirmed() => Page("Email confirmed", "Your email address is confirmed. You can log in now.");
+    private ContentResult EmailConfirmed() => Page("Email confirmed", "Your email address is confirmed. You can log in now.", loginLink: true);
     private ContentResult TaskAccepted() => Page("Task accepted", "You have accepted this task.");
 
     // Also when the user, task or assignment has been deleted since.
     private ContentResult InvalidLink() =>
         Page("Link not valid", "This link has expired or is no longer valid.", status: StatusCodes.Status400BadRequest);
 
-    private ContentResult Page(string title, string message, string? button = null, int status = StatusCodes.Status200OK)
+    private ContentResult Page(string title, string message, string? button = null, bool loginLink = false, int status = StatusCodes.Status200OK)
     {
         Response.Headers.CacheControl = "no-store";
         Response.Headers["Referrer-Policy"] = "no-referrer"; // The URL contains the token.
@@ -87,6 +88,9 @@ public class LinkController(AppDbContext db, EmailLinks links) : ControllerBase
         var form = button is null
             ? ""
             : $"""<form method="post"><button>{WebUtility.HtmlEncode(button)}</button></form>""";
+        var login = loginLink && frontend.Value.Origin is { } origin
+            ? $"""<p><a href="{WebUtility.HtmlEncode(origin)}/login">Go to login</a></p>"""
+            : "";
         return new ContentResult
         {
             StatusCode = status,
@@ -107,6 +111,7 @@ public class LinkController(AppDbContext db, EmailLinks links) : ControllerBase
                 <h1>{{WebUtility.HtmlEncode(title)}}</h1>
                 <p>{{WebUtility.HtmlEncode(message)}}</p>
                 {{form}}
+                {{login}}
                 </body>
                 </html>
                 """
