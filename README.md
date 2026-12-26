@@ -235,16 +235,3 @@ Delete `publish/` afterwards; it is not in `.gitignore`.
 The website is an **Angular** app in its own repository, [dalco_frontend](https://github.com/shpat-devv/dalco_frontend), with its own setup instructions. The endpoints, roles and error handling it relies on are described in [docs/frontend-api.md](docs/frontend-api.md).
 
 During development its dev server on `http://localhost:4200` forwards `/api` to the API on `http://localhost:5148`. In production it calls the API directly, which `Frontend__Url` allows (CORS).
-
-## TODO
-- [ ] Test project throughout 
-- [ ] Set Up Timed Intervals
-    - Configure Timed Intervals
-    - Connect with database
-    - Configure Task 
-- [x] Setup Email API
-- [x] Switch to PostgreSQL
-- [ ] Docker / docker-compose for API + database
-- [ ] GitHub Actions: build and test on every push
-- [x] Automated test project (`dotnet test`)
-- [ ] Run the tests in CI
