@@ -13,6 +13,7 @@ The REST API behind Dalco, a small project-management app: owners create project
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [Project structure](#project-structure)
+- [Preview](#Preview)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [API overview](#api-overview)
@@ -21,7 +22,6 @@ The REST API behind Dalco, a small project-management app: owners create project
 - [Testing](#testing)
 - [Hosting](#hosting)
 - [Frontend](#frontend)
-- [TODO](#todo)
 
 ## Tech stack
 
@@ -72,6 +72,11 @@ docs/
 .env.example           Template for DalcoBackend/.env
 DalcoBackend.slnx      Solution file
 ```
+
+## Preview
+
+![demo1](preview/demo1.png)
+![demo2](preview/demo2.png)
 
 ## Getting started
 
